@@ -1,0 +1,6 @@
+{
+  "name": "ReelCraft Admin",
+  "description": "Studio control panel for ReelCraft AI with 3-mode SHA-256 app lock, template manager, profit calculator, and API vault.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

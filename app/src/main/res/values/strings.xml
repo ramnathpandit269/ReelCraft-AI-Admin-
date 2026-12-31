@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">ReelCraft Admin</string>
+    <string name="app_subtitle">Control Panel for ReelCraft AI</string>
+    <string name="lock_banner_hint">Enable App Lock in Settings</string>
+    <string name="vault_security_note">In LIVE mode, secret keys save to your encrypted Backend Worker secrets — never exposed in the Customer App.</string>
+</resources>
