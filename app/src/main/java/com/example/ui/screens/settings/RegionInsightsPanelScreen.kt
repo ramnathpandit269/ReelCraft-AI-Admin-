@@ -84,7 +84,7 @@ fun RegionInsightsPanelScreen(
                         Text("Coarse Analytics Only (No GPS)", style = MaterialTheme.typography.titleSmall, color = StudioInk)
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Zero GPS permission requested in Android app (Play Store & DPDP friendly). Counts derive strictly from Cloudflare Worker IP headers: Country → State → City.",
+                            text = "Zero GPS permission requested in Android app (Play Store & DPDP friendly). Counts derive strictly from Backend Worker / Edge Function IP headers: Country → State → City.",
                             style = MaterialTheme.typography.bodySmall,
                             color = StudioInkMuted
                         )
@@ -118,13 +118,13 @@ fun RegionInsightsPanelScreen(
                         Text("No region analytics yet", style = MaterialTheme.typography.titleMedium, color = StudioInk)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Connect Supabase & your Cloudflare Worker to stream aggregate Country → State → City user counts.",
+                            text = "Connect Supabase & your Edge Function to stream aggregate Country → State → City user counts.",
                             style = MaterialTheme.typography.bodySmall,
                             color = StudioInkMuted
                         )
                         Spacer(modifier = Modifier.height(14.dp))
                         PrimaryStudioButton(
-                            text = "Open Supabase Panel",
+                            text = "Open Supabase",
                             onClick = onOpenSupabasePanel,
                             leadingIcon = { Icon(Icons.Filled.Storage, contentDescription = null, tint = StudioSurface, modifier = Modifier.size(16.dp)) }
                         )

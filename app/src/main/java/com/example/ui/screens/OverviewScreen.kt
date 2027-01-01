@@ -114,7 +114,7 @@ fun OverviewScreen(
                     ) {
                         Icon(Icons.Filled.LockOpen, contentDescription = null, tint = StudioAmber, modifier = Modifier.size(18.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Enable App Lock in Settings", style = MaterialTheme.typography.titleSmall, color = StudioInk)
+                            Text("Enable App Lock", style = MaterialTheme.typography.titleSmall, color = StudioInk)
                             Text("Protect controls with PIN, Password, or 3×3 Pattern.", style = MaterialTheme.typography.bodySmall, color = StudioInkMuted)
                         }
                         Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open App Lock", tint = StudioAmber, modifier = Modifier.size(18.dp))
@@ -141,84 +141,101 @@ fun OverviewScreen(
             }
         }
 
-        // Live Connection Badges (tappable to configure)
+        // Live Connection Badges (tappable to configure) — zero R2 clutter
         item {
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val wide = maxWidth >= 600.dp
-                if (wide) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ConnectionBadgeCard("Supabase", state.supabaseState, Icons.Filled.Storage, Modifier.weight(1f).testTag("badge_supabase")) {
-                            onOpenSettingsSubPage(SettingsSubPage.SUPABASE)
-                        }
-                        ConnectionBadgeCard("Cloudflare R2", state.r2State, Icons.Filled.Cloud, Modifier.weight(1f).testTag("badge_r2")) {
-                            onOpenSettingsSubPage(SettingsSubPage.R2_WORKER)
-                        }
-                        ConnectionBadgeCard("AI Gateway", state.aiGatewayState, Icons.Filled.SmartToy, Modifier.weight(1f).testTag("badge_ai")) {
-                            onOpenSettingsSubPage(SettingsSubPage.AI_KEYS)
-                        }
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ConnectionBadgeCard("Supabase", state.supabaseState, Icons.Filled.Storage, Modifier.fillMaxWidth().testTag("badge_supabase")) {
-                            onOpenSettingsSubPage(SettingsSubPage.SUPABASE)
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ConnectionBadgeCard("Cloudflare R2", state.r2State, Icons.Filled.Cloud, Modifier.weight(1f).testTag("badge_r2")) {
-                                onOpenSettingsSubPage(SettingsSubPage.R2_WORKER)
-                            }
-                            ConnectionBadgeCard("AI Gateway", state.aiGatewayState, Icons.Filled.SmartToy, Modifier.weight(1f).testTag("badge_ai")) {
-                                onOpenSettingsSubPage(SettingsSubPage.AI_KEYS)
-                            }
-                        }
-                    }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ConnectionBadgeCard(
+                    title = "Supabase",
+                    state = state.supabaseState,
+                    icon = Icons.Filled.Storage,
+                    modifier = Modifier.weight(1f).testTag("badge_supabase")
+                ) {
+                    onOpenSettingsSubPage(SettingsSubPage.SUPABASE)
                 }
+                ConnectionBadgeCard(
+                    title = "AI Keys",
+                    state = state.aiGatewayState,
+                    icon = Icons.Filled.SmartToy,
+                    modifier = Modifier.weight(1f).testTag("badge_ai")
+                ) {
+                    onOpenSettingsSubPage(SettingsSubPage.AI_KEYS)
+                }
+            }
+        }
+
+        // Single clean Supabase Storage (1 GB Free) Status Bar
+        item {
+            val storage = state.supabaseStorage
+            val connected = state.supabaseState == ConnectionState.CONNECTED
+            val storageText = if (connected) {
+                String.format(Locale.US, "%.2f GB / %.0f GB", storage.usedGb, storage.capGb)
+            } else {
+                "— / 1 GB Free"
+            }
+            StudioCard(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { onOpenSettingsSubPage(SettingsSubPage.SUPABASE) }
+                    .testTag("overview_supabase_storage_card"),
+                contentPadding = PaddingValues(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    ) {
+                        Icon(Icons.Filled.Cloud, contentDescription = null, tint = StudioAccent, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = "Storage (1 GB)",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = StudioInk
+                        )
+                    }
+                    Text(
+                        text = storageText,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = StudioMono, fontWeight = FontWeight.Bold),
+                        color = StudioInkMuted
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { if (connected) storage.usedRatio else 0f },
+                    color = StudioAccent,
+                    trackColor = StudioSubtle,
+                    strokeCap = StrokeCap.Round,
+                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(999.dp))
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (connected) {
+                        String.format(Locale.US, "Supabase Storage · %.0f MB free", storage.remainingMb)
+                    } else {
+                        "Supabase Storage (1 GB Free) · Connect in Settings"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = StudioInkMuted
+                )
             }
         }
 
         // Quick Count Cards (strictly "—" until connected)
         item {
-            val r2Connected = state.r2State == ConnectionState.CONNECTED
-            val tempRatio = if (r2Connected && state.storage.tempUploadsCapGb > 0) {
-                (state.storage.tempUploadsGb / state.storage.tempUploadsCapGb).toFloat().coerceIn(0f, 1f)
-            } else null
-            val packRatio = if (r2Connected && state.storage.templatePacksCapGb > 0) {
-                (state.storage.templatePacksGb / state.storage.templatePacksCapGb).toFloat().coerceIn(0f, 1f)
-            } else null
-
             val activeTemplatesText = state.activeTemplatesCount?.toString() ?: "—"
             val activeSubtitle = if (state.templates.isEmpty() && state.supabaseState != ConnectionState.CONNECTED) {
-                "Not connected yet"
+                "Not connected"
             } else {
                 "${state.templates.size} total packs"
             }
-
-            val tempValue = if (r2Connected) String.format(Locale.US, "%.2f GB", state.storage.tempUploadsGb) else "—"
-            val packValue = if (r2Connected) String.format(Locale.US, "%.2f GB", state.storage.templatePacksGb) else "—"
-            val tempCapStr = "/ ${String.format(Locale.US, "%.0f", state.r2Config.tempQuotaGb)} GB quota"
-            val packCapStr = "/ ${String.format(Locale.US, "%.0f", state.r2Config.templateQuotaGb)} GB quota"
             val usersValue = state.totalConnectedUsers?.toString() ?: "—"
 
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val wide = maxWidth >= 720.dp
-                if (wide) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OverviewKpiCard("Active Templates", activeTemplatesText, activeSubtitle, Icons.Filled.VideoLibrary, StudioInk, Modifier.weight(1f))
-                        OverviewKpiCard("Temp Uploads", tempValue, tempCapStr, Icons.Filled.CloudUpload, StudioAccent, Modifier.weight(1f), tempRatio)
-                        OverviewKpiCard("Template Packs", packValue, packCapStr, Icons.Filled.FolderZip, StudioInk, Modifier.weight(1f), packRatio)
-                        OverviewKpiCard("Connected Users", usersValue, if (state.totalConnectedUsers == null) "Connect Supabase" else "Active profiles", Icons.Filled.People, StudioSuccess, Modifier.weight(1f))
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OverviewKpiCard("Active Templates", activeTemplatesText, activeSubtitle, Icons.Filled.VideoLibrary, StudioInk, Modifier.weight(1f))
-                            OverviewKpiCard("Connected Users", usersValue, if (state.totalConnectedUsers == null) "Connect Supabase" else "Active profiles", Icons.Filled.People, StudioSuccess, Modifier.weight(1f))
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OverviewKpiCard("Temp Uploads", tempValue, tempCapStr, Icons.Filled.CloudUpload, StudioAccent, Modifier.weight(1f), tempRatio)
-                            OverviewKpiCard("Template Packs", packValue, packCapStr, Icons.Filled.FolderZip, StudioInk, Modifier.weight(1f), packRatio)
-                        }
-                    }
-                }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OverviewKpiCard("Templates", activeTemplatesText, activeSubtitle, Icons.Filled.VideoLibrary, StudioInk, Modifier.weight(1f))
+                OverviewKpiCard("Users", usersValue, if (state.totalConnectedUsers == null) "Not connected" else "Active profiles", Icons.Filled.People, StudioSuccess, Modifier.weight(1f))
             }
         }
 
@@ -290,11 +307,9 @@ fun OverviewScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (state.supabaseState == ConnectionState.CONNECTED) "Ready to sync to app_config" else "Local draft until Supabase connected",
+                        text = if (state.supabaseState == ConnectionState.CONNECTED) "Ready to sync" else "Local draft",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = StudioMono),
                         color = StudioInkMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).padding(end = 8.dp)
                     )
                     SecondaryStudioButton(
@@ -478,23 +493,20 @@ private fun ConnectionBadgeCard(
         color = StudioSurface,
         border = BorderStroke(1.dp, StudioBorder)
     ) {
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f).padding(end = 6.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(icon, contentDescription = null, tint = StudioInk, modifier = Modifier.size(16.dp))
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelLarge,
                     color = StudioInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 1
                 )
             }
             StatusPill(
@@ -526,8 +538,7 @@ private fun OverviewKpiCard(
                 title,
                 style = MaterialTheme.typography.labelMedium,
                 color = StudioInkMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = 2,
                 modifier = Modifier.weight(1f)
             )
             Box(
@@ -546,16 +557,14 @@ private fun OverviewKpiCard(
                 fontWeight = FontWeight.Bold
             ),
             color = StudioInk,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 1
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             subtitle,
             style = MaterialTheme.typography.bodySmall,
             color = StudioInkMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 2
         )
         if (progress != null) {
             Spacer(modifier = Modifier.height(8.dp))

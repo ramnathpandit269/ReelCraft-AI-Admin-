@@ -154,7 +154,7 @@ fun StatusPill(
                 fontSize = 10.sp
             ),
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            softWrap = false
         )
     }
 }
@@ -189,8 +189,7 @@ fun StudioSectionHeader(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 color = StudioInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 2
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
@@ -244,8 +243,7 @@ fun PrimaryStudioButton(
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 2
             )
         }
     }
@@ -281,8 +279,7 @@ fun SecondaryStudioButton(
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 2
             )
         }
     }

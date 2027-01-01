@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Layers
@@ -113,64 +112,36 @@ fun TemplatesScreen(
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column {
-                    Text("Templates", style = MaterialTheme.typography.headlineSmall, color = StudioInk)
-                    Text(
-                        text = if (state.templates.isEmpty()) "No templates yet · add a draft or connect Supabase"
-                        else "${state.activeTemplatesCount ?: 0} live · ${state.needsSeoCount} need SEO · ${state.templates.size} total",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = StudioInkMuted
-                    )
-                }
-
-                if (!state.r2Config.isConfigured) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = StudioAmberSoft,
-                        border = BorderStroke(1.dp, StudioAmberBorder),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onOpenSettingsSubPage(SettingsSubPage.R2_WORKER) }
-                            .testTag("templates_connect_r2_banner")
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(Icons.Filled.CloudOff, contentDescription = null, tint = StudioAmber, modifier = Modifier.size(18.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Connect Cloudflare R2 to upload", style = MaterialTheme.typography.titleSmall, color = StudioInk)
-                                Text("Add Worker URL & bucket name in Settings to enable media uploads.", style = MaterialTheme.typography.bodySmall, color = StudioInkMuted)
-                            }
-                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open R2 Settings", tint = StudioAmber, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    OutlinedTextField(
-                        value = state.templateSearchQuery,
-                        onValueChange = onSearchChange,
-                        placeholder = { Text("Search title, tag, audio…") },
-                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search templates", tint = StudioInkMuted) },
-                        singleLine = true,
-                        colors = studioFieldColors(),
-                        modifier = Modifier.weight(1f).testTag("template_search_input")
-                    )
-
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text("Templates", style = MaterialTheme.typography.headlineSmall, color = StudioInk)
+                        Text(
+                            text = if (state.templates.isEmpty()) "Draft locally or connect Supabase"
+                            else "${state.activeTemplatesCount ?: 0} live · ${state.needsSeoCount} need SEO · ${state.templates.size} total",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StudioInkMuted
+                        )
+                    }
                     PrimaryStudioButton(
-                        text = "Add",
+                        text = "+ Add Template",
                         onClick = onAddClick,
-                        leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null, tint = StudioSurface, modifier = Modifier.size(18.dp)) },
                         modifier = Modifier.testTag("add_template_button")
                     )
                 }
+
+                OutlinedTextField(
+                    value = state.templateSearchQuery,
+                    onValueChange = onSearchChange,
+                    placeholder = { Text("Search title, tag, audio…") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search templates", tint = StudioInkMuted) },
+                    singleLine = true,
+                    colors = studioFieldColors(),
+                    modifier = Modifier.fillMaxWidth().testTag("template_search_input")
+                )
             }
         }
 
@@ -250,18 +221,20 @@ fun TemplatesScreen(
                         )
                         if (state.templates.isEmpty()) {
                             Spacer(modifier = Modifier.height(14.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 PrimaryStudioButton(
-                                    text = "Add Template",
+                                    text = "+ Add Template",
                                     onClick = onAddClick,
-                                    leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null, tint = StudioSurface, modifier = Modifier.size(16.dp)) },
-                                    modifier = Modifier.weight(1f).testTag("empty_add_template_button")
+                                    modifier = Modifier.fillMaxWidth().testTag("empty_add_template_button")
                                 )
                                 SecondaryStudioButton(
-                                    text = "Supabase Panel",
+                                    text = "Supabase",
                                     onClick = { onOpenSettingsSubPage(SettingsSubPage.SUPABASE) },
                                     leadingIcon = { Icon(Icons.Filled.Storage, contentDescription = null, tint = StudioInk, modifier = Modifier.size(16.dp)) },
-                                    modifier = Modifier.weight(1f).testTag("empty_open_supabase_button")
+                                    modifier = Modifier.fillMaxWidth().testTag("empty_open_supabase_button")
                                 )
                             }
                         }

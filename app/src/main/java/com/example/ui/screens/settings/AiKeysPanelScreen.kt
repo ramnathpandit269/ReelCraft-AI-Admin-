@@ -1,7 +1,6 @@
 package com.example.ui.screens.settings
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,12 +14,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Save
@@ -42,7 +42,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -53,7 +52,6 @@ import androidx.compose.ui.unit.dp
 import com.example.model.AiKeysConfig
 import com.example.model.AiSlotStatus
 import com.example.model.BgRemoveProvider
-import com.example.model.ModelRateConfig
 import com.example.ui.components.PillTone
 import com.example.ui.components.PrimaryStudioButton
 import com.example.ui.components.SecondaryStudioButton
@@ -71,19 +69,16 @@ import com.example.ui.theme.StudioInk
 import com.example.ui.theme.StudioInkMuted
 import com.example.ui.theme.StudioMono
 import com.example.ui.theme.StudioOnAccent
-import com.example.ui.theme.StudioSubtle
 import com.example.ui.theme.StudioSurface
 import com.example.viewmodel.AdminUiState
-import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AiKeysPanelScreen(
     state: AdminUiState,
     onKeysChange: ((AiKeysConfig) -> AiKeysConfig) -> Unit,
-    onSaveKeysNotice: () -> Unit,
+    onSaveVault: () -> Unit,
     onTestAiSlot: (slotId: String, label: String, value: String, isEndpointUrl: Boolean) -> Unit,
-    onUpdateModelRate: (String, (ModelRateConfig) -> ModelRateConfig) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = studioFieldColors()
@@ -93,28 +88,35 @@ fun AiKeysPanelScreen(
     fun slotStatus(slotId: String): AiSlotStatus =
         state.aiSlotStatuses[slotId] ?: AiSlotStatus.NOT_CONNECTED
 
-    val coreSecretFields = listOf(
-        SecretKeySpec("gemini", "Gemini / AI Router Key", keys.geminiRouterKey) { v -> onKeysChange { it.copy(geminiRouterKey = v) } },
-        SecretKeySpec("groq", "Groq Whisper Key", keys.groqWhisperKey) { v -> onKeysChange { it.copy(groqWhisperKey = v) } },
-        SecretKeySpec("sarvam_tts", "Sarvam TTS Key", keys.sarvamTtsKey) { v -> onKeysChange { it.copy(sarvamTtsKey = v) } }
-    )
-
     LazyColumn(
         modifier = modifier.fillMaxWidth().testTag("ai_keys_panel_screen"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Security Banner + Core Keys
+        // Security Notice + Vault Status
         item {
             StudioCard {
                 StudioSectionHeader(
-                    title = "Core AI Provider Keys",
-                    subtitle = "Session-only inputs — never hardcoded in source",
+                    title = "AI Keys & Rates Vault",
+                    subtitle = if (state.vaultEncrypted) {
+                        "AES-GCM encrypted storage (App Lock ON)"
+                    } else {
+                        "Persistent dual local vault — auto-restores on launch"
+                    },
                     trailing = {
-                        StatusPill(
-                            text = if (keys.hasAnyKey) "SET" else "NOT SET",
-                            tone = if (keys.hasAnyKey) PillTone.SUCCESS else PillTone.NEUTRAL
-                        )
+                        if (state.vaultSavedAtLabel != null) {
+                            StatusPill(
+                                text = "Saved at ${state.vaultSavedAtLabel}",
+                                tone = PillTone.SUCCESS,
+                                showDot = true,
+                                modifier = Modifier.testTag("vault_saved_badge")
+                            )
+                        } else {
+                            StatusPill(
+                                text = if (keys.hasAnyKey) "UNSAVED" else "NOT SET",
+                                tone = if (keys.hasAnyKey) PillTone.AMBER else PillTone.NEUTRAL
+                            )
+                        }
                     }
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -131,58 +133,151 @@ fun AiKeysPanelScreen(
                     ) {
                         Icon(Icons.Filled.Security, contentDescription = null, tint = StudioAmber, modifier = Modifier.size(18.dp))
                         Text(
-                            text = "Sent securely to Backend Worker secrets in LIVE mode — never stored in Customer APK",
+                            text = "One rate input per provider with its exact billing unit. Saved locally in Vault and pushed to Worker secrets in LIVE mode — never bundled in Customer APK.",
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                             color = StudioInk
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    coreSecretFields.forEach { field ->
-                        val isVisible = revealed[field.id] == true
-                        val status = slotStatus(field.id)
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            MaskedSecretField(
-                                value = field.value,
-                                onValueChange = field.onChange,
-                                label = field.label,
-                                placeholder = "Paste key (Worker secret)",
-                                isVisible = isVisible,
-                                onToggleVisible = { revealed[field.id] = !isVisible },
-                                leadingIcon = Icons.Filled.Key,
-                                inputTestTag = "ai_key_input_${field.id}",
-                                eyeTestTag = "ai_key_eye_${field.id}"
-                            )
-                            SlotTestActionRow(
-                                slotId = field.id,
-                                status = status,
-                                onTestClick = { onTestAiSlot(field.id, field.label, field.value, false) }
-                            )
-                        }
-                    }
+            }
+        }
+
+        // 1. Gemini (₹/1M tokens)
+        item {
+            val status = slotStatus("gemini")
+            val isVisible = revealed["gemini"] == true
+            StudioCard {
+                StudioSectionHeader(
+                    title = "Gemini",
+                    subtitle = "Script, hooks & AI router",
+                    trailing = { StatusPill(text = status.label, tone = status.toPillTone()) }
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                MaskedSecretField(
+                    value = keys.geminiRouterKey,
+                    onValueChange = { v -> onKeysChange { it.copy(geminiRouterKey = v) } },
+                    label = "Gemini API Key",
+                    placeholder = "Paste Gemini / router key",
+                    isVisible = isVisible,
+                    onToggleVisible = { revealed["gemini"] = !isVisible },
+                    leadingIcon = Icons.Filled.Key,
+                    inputTestTag = "ai_key_input_gemini",
+                    eyeTestTag = "ai_key_eye_gemini"
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = keys.geminiRatePer1MTokensInr,
+                    onValueChange = { v -> onKeysChange { it.copy(geminiRatePer1MTokensInr = filterDecimal(v)) } },
+                    label = { Text("Rate (₹/1M tokens)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = StudioMono),
+                    colors = colors,
+                    modifier = Modifier.fillMaxWidth().testTag("rate_gemini")
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                SlotTestActionRow("gemini", status) {
+                    onTestAiSlot("gemini", "Gemini", keys.geminiRouterKey, false)
                 }
             }
         }
 
-        // 1. Translation API: Sarvam Translate
+        // 2. Groq Whisper (₹/sec)
+        item {
+            val status = slotStatus("groq")
+            val isVisible = revealed["groq"] == true
+            StudioCard {
+                StudioSectionHeader(
+                    title = "Groq Whisper",
+                    subtitle = "Speech-to-text captions & timing",
+                    trailing = { StatusPill(text = status.label, tone = status.toPillTone()) }
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                MaskedSecretField(
+                    value = keys.groqWhisperKey,
+                    onValueChange = { v -> onKeysChange { it.copy(groqWhisperKey = v) } },
+                    label = "Groq Whisper API Key",
+                    placeholder = "Paste Groq key",
+                    isVisible = isVisible,
+                    onToggleVisible = { revealed["groq"] = !isVisible },
+                    leadingIcon = Icons.Filled.Mic,
+                    inputTestTag = "ai_key_input_groq",
+                    eyeTestTag = "ai_key_eye_groq"
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = keys.whisperRatePerSecInr,
+                    onValueChange = { v -> onKeysChange { it.copy(whisperRatePerSecInr = filterDecimal(v)) } },
+                    label = { Text("Rate (₹/sec)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = StudioMono),
+                    colors = colors,
+                    modifier = Modifier.fillMaxWidth().testTag("rate_groq")
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                SlotTestActionRow("groq", status) {
+                    onTestAiSlot("groq", "Groq Whisper", keys.groqWhisperKey, false)
+                }
+            }
+        }
+
+        // 3. Sarvam TTS (₹/1,000 chars)
+        item {
+            val status = slotStatus("sarvam_tts")
+            val isVisible = revealed["sarvam_tts"] == true
+            StudioCard {
+                StudioSectionHeader(
+                    title = "Sarvam TTS",
+                    subtitle = "Indian language voiceover synthesis",
+                    trailing = { StatusPill(text = status.label, tone = status.toPillTone()) }
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                MaskedSecretField(
+                    value = keys.sarvamTtsKey,
+                    onValueChange = { v -> onKeysChange { it.copy(sarvamTtsKey = v) } },
+                    label = "Sarvam TTS API Key",
+                    placeholder = "Paste Sarvam TTS key",
+                    isVisible = isVisible,
+                    onToggleVisible = { revealed["sarvam_tts"] = !isVisible },
+                    leadingIcon = Icons.Filled.GraphicEq,
+                    inputTestTag = "ai_key_input_sarvam_tts",
+                    eyeTestTag = "ai_key_eye_sarvam_tts"
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = keys.sarvamTtsRatePer1kCharsInr,
+                    onValueChange = { v -> onKeysChange { it.copy(sarvamTtsRatePer1kCharsInr = filterDecimal(v)) } },
+                    label = { Text("Rate (₹/1,000 chars)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = StudioMono),
+                    colors = colors,
+                    modifier = Modifier.fillMaxWidth().testTag("rate_sarvam_tts")
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                SlotTestActionRow("sarvam_tts", status) {
+                    onTestAiSlot("sarvam_tts", "Sarvam TTS", keys.sarvamTtsKey, false)
+                }
+            }
+        }
+
+        // 4. Sarvam Translate (₹/1,000 chars)
         item {
             val status = slotStatus("sarvam_translate")
             val isVisible = revealed["sarvam_translate"] == true
             StudioCard {
                 StudioSectionHeader(
-                    title = "Translation API",
-                    subtitle = "Sarvam Translate · Multilingual scripts & captions",
-                    trailing = {
-                        StatusPill(text = status.label, tone = status.toPillTone())
-                    }
+                    title = "Sarvam Translate",
+                    subtitle = "Multilingual scripts & captions",
+                    trailing = { StatusPill(text = status.label, tone = status.toPillTone()) }
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 MaskedSecretField(
                     value = keys.sarvamTranslateKey,
                     onValueChange = { v -> onKeysChange { it.copy(sarvamTranslateKey = v) } },
-                    label = "Sarvam Translate API Key",
-                    placeholder = "Paste Sarvam Translate secret",
+                    label = "Sarvam Translate Key",
+                    placeholder = "Paste Sarvam Translate key",
                     isVisible = isVisible,
                     onToggleVisible = { revealed["sarvam_translate"] = !isVisible },
                     leadingIcon = Icons.Filled.Translate,
@@ -192,12 +287,8 @@ fun AiKeysPanelScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
                     value = keys.translateRatePer1kCharsInr,
-                    onValueChange = { v ->
-                        val clean = filterDecimal(v)
-                        onKeysChange { it.copy(translateRatePer1kCharsInr = clean) }
-                    },
-                    label = { Text("Default Rate (₹ / 1,000 chars)") },
-                    supportingText = { Text("Editable — used in 30s / 60s / 90s cost presets", color = StudioInkMuted) },
+                    onValueChange = { v -> onKeysChange { it.copy(translateRatePer1kCharsInr = filterDecimal(v)) } },
+                    label = { Text("Rate (₹/1,000 chars)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = StudioMono),
@@ -205,29 +296,23 @@ fun AiKeysPanelScreen(
                     modifier = Modifier.fillMaxWidth().testTag("rate_sarvam_translate")
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                SlotTestActionRow(
-                    slotId = "sarvam_translate",
-                    status = status,
-                    onTestClick = { onTestAiSlot("sarvam_translate", "Sarvam Translate", keys.sarvamTranslateKey, false) }
-                )
+                SlotTestActionRow("sarvam_translate", status) {
+                    onTestAiSlot("sarvam_translate", "Sarvam Translate", keys.sarvamTranslateKey, false)
+                }
             }
         }
 
-        // 2. Background Removal API (NO closed remove.bg)
+        // 5. BG Remove (API4AI / Stability AI / SnapEdit, ₹/image)
         item {
             val status = slotStatus("bg_remove")
             val isVisible = revealed["bg_remove"] == true
             StudioCard {
                 StudioSectionHeader(
-                    title = "Background Removal API",
-                    subtitle = "Provider selector · Active cutout APIs only",
-                    trailing = {
-                        StatusPill(text = status.label, tone = status.toPillTone())
-                    }
+                    title = "BG Remove",
+                    subtitle = "Active cutout providers only",
+                    trailing = { StatusPill(text = status.label, tone = status.toPillTone()) }
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                Text("Provider", style = MaterialTheme.typography.labelMedium, color = StudioInkMuted)
-                Spacer(modifier = Modifier.height(6.dp))
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -238,12 +323,7 @@ fun AiKeysPanelScreen(
                         FilterChip(
                             selected = selected,
                             onClick = { onKeysChange { it.copy(bgRemoveProvider = provider) } },
-                            label = {
-                                Text(
-                                    text = provider.displayName,
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                            },
+                            label = { Text(provider.displayName, style = MaterialTheme.typography.labelMedium) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = StudioAccentSoft,
                                 selectedLabelColor = StudioAccent,
@@ -267,7 +347,7 @@ fun AiKeysPanelScreen(
                     value = keys.bgRemoveKey,
                     onValueChange = { v -> onKeysChange { it.copy(bgRemoveKey = v) } },
                     label = "${keys.bgRemoveProvider.displayName} API Key",
-                    placeholder = "Paste cutout API secret",
+                    placeholder = "Paste cutout API key",
                     isVisible = isVisible,
                     onToggleVisible = { revealed["bg_remove"] = !isVisible },
                     leadingIcon = Icons.Filled.AutoFixHigh,
@@ -277,12 +357,8 @@ fun AiKeysPanelScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
                     value = keys.bgRemoveRatePerImageInr,
-                    onValueChange = { v ->
-                        val clean = filterDecimal(v)
-                        onKeysChange { it.copy(bgRemoveRatePerImageInr = clean) }
-                    },
-                    label = { Text("Default Rate (₹ / image)") },
-                    supportingText = { Text("Editable — multiplies by cutout count per reel", color = StudioInkMuted) },
+                    onValueChange = { v -> onKeysChange { it.copy(bgRemoveRatePerImageInr = filterDecimal(v)) } },
+                    label = { Text("Rate (₹/image)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = StudioMono),
@@ -290,38 +366,32 @@ fun AiKeysPanelScreen(
                     modifier = Modifier.fillMaxWidth().testTag("rate_bg_remove")
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                SlotTestActionRow(
-                    slotId = "bg_remove",
-                    status = status,
-                    onTestClick = {
-                        onTestAiSlot(
-                            "bg_remove",
-                            "${keys.bgRemoveProvider.displayName} BG-Remove",
-                            keys.bgRemoveKey,
-                            false
-                        )
-                    }
-                )
+                SlotTestActionRow("bg_remove", status) {
+                    onTestAiSlot(
+                        "bg_remove",
+                        "${keys.bgRemoveProvider.displayName} BG Remove",
+                        keys.bgRemoveKey,
+                        false
+                    )
+                }
             }
         }
 
-        // 3. Template Video Renderer (Remotion Lambda / FFmpeg Worker Endpoint)
+        // 6. Shotstack / Renderer (₹/60s render)
         item {
             val status = slotStatus("video_renderer")
             StudioCard {
                 StudioSectionHeader(
-                    title = "Template Video Renderer",
-                    subtitle = "Remotion Lambda / FFmpeg Worker Endpoint",
-                    trailing = {
-                        StatusPill(text = status.label, tone = status.toPillTone())
-                    }
+                    title = "Shotstack / Renderer",
+                    subtitle = "Cloud template render endpoint",
+                    trailing = { StatusPill(text = status.label, tone = status.toPillTone()) }
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
                     value = keys.rendererEndpoint,
                     onValueChange = { v -> onKeysChange { it.copy(rendererEndpoint = v) } },
-                    label = { Text("Worker Render Endpoint URL") },
-                    placeholder = { Text("https://render-worker.example.com/render") },
+                    label = { Text("Renderer Endpoint URL") },
+                    placeholder = { Text("https://api.shotstack.io/...") },
                     leadingIcon = { Icon(Icons.Filled.VideoSettings, contentDescription = null, tint = StudioInkMuted, modifier = Modifier.size(18.dp)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -332,12 +402,8 @@ fun AiKeysPanelScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
                     value = keys.renderRatePer60sInr,
-                    onValueChange = { v ->
-                        val clean = filterDecimal(v)
-                        onKeysChange { it.copy(renderRatePer60sInr = clean) }
-                    },
-                    label = { Text("Render Rate (₹ / 60s render)") },
-                    supportingText = { Text("Scales linearly for 30s, 60s, and 90s templates", color = StudioInkMuted) },
+                    onValueChange = { v -> onKeysChange { it.copy(renderRatePer60sInr = filterDecimal(v)) } },
+                    label = { Text("Rate (₹/60s render)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = StudioMono),
@@ -345,38 +411,27 @@ fun AiKeysPanelScreen(
                     modifier = Modifier.fillMaxWidth().testTag("rate_video_renderer")
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                SlotTestActionRow(
-                    slotId = "video_renderer",
-                    status = status,
-                    onTestClick = {
-                        onTestAiSlot(
-                            "video_renderer",
-                            "Video Renderer Worker",
-                            keys.rendererEndpoint,
-                            true
-                        )
-                    }
-                )
+                SlotTestActionRow("video_renderer", status) {
+                    onTestAiSlot("video_renderer", "Shotstack / Renderer", keys.rendererEndpoint, true)
+                }
             }
         }
 
-        // 4. Optional 3-5s AI Video (Hero Clip): Wan / Kling / Veo
+        // 7. Hero AI Clip (₹/sec)
         item {
             val status = slotStatus("hero_video")
             val isVisible = revealed["hero_video"] == true
             StudioCard {
                 StudioSectionHeader(
-                    title = "Optional 3–5s AI Video (Hero Clip)",
-                    subtitle = keys.heroVideoProviderLabel,
-                    trailing = {
-                        StatusPill(text = status.label, tone = status.toPillTone())
-                    }
+                    title = "Hero AI Clip",
+                    subtitle = "Optional 3–5s intro · ${keys.heroVideoProviderLabel}",
+                    trailing = { StatusPill(text = status.label, tone = status.toPillTone()) }
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 MaskedSecretField(
                     value = keys.optionalI2vKey,
                     onValueChange = { v -> onKeysChange { it.copy(optionalI2vKey = v) } },
-                    label = "Wan / Kling / Veo API Key",
+                    label = "Wan / Kling / Veo Key",
                     placeholder = "Paste optional hero clip key",
                     isVisible = isVisible,
                     onToggleVisible = { revealed["hero_video"] = !isVisible },
@@ -387,12 +442,8 @@ fun AiKeysPanelScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
                     value = keys.heroVideoRatePerSecInr,
-                    onValueChange = { v ->
-                        val clean = filterDecimal(v)
-                        onKeysChange { it.copy(heroVideoRatePerSecInr = clean) }
-                    },
-                    label = { Text("Hero Clip Rate (₹ / second)") },
-                    supportingText = { Text("Applied when 3s, 4s, or 5s AI intro clip is enabled", color = StudioInkMuted) },
+                    onValueChange = { v -> onKeysChange { it.copy(heroVideoRatePerSecInr = filterDecimal(v)) } },
+                    label = { Text("Rate (₹/sec)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = StudioMono),
@@ -400,110 +451,26 @@ fun AiKeysPanelScreen(
                     modifier = Modifier.fillMaxWidth().testTag("rate_hero_video")
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                SlotTestActionRow(
-                    slotId = "hero_video",
-                    status = status,
-                    onTestClick = { onTestAiSlot("hero_video", "Hero AI Video (${keys.heroVideoProviderLabel})", keys.optionalI2vKey, false) }
-                )
+                SlotTestActionRow("hero_video", status) {
+                    onTestAiSlot("hero_video", "Hero AI Clip", keys.optionalI2vKey, false)
+                }
             }
         }
 
-        // Session Hold Action
+        // Real Persistent Save Vault Action
         item {
             PrimaryStudioButton(
-                text = "Verify & Hold All Keys in Session",
-                onClick = onSaveKeysNotice,
+                text = "Save Vault",
+                onClick = onSaveVault,
                 leadingIcon = { Icon(Icons.Filled.Save, contentDescription = null, tint = StudioOnAccent, modifier = Modifier.size(18.dp)) },
-                modifier = Modifier.fillMaxWidth().testTag("save_ai_keys_button")
+                modifier = Modifier.fillMaxWidth().testTag("save_vault_button")
             )
-        }
-
-        // Editable Per-Model Rate Table
-        item {
-            StudioCard {
-                StudioSectionHeader(
-                    title = "Per-Model Token & Video Rates",
-                    subtitle = "Automatically feeds Pricing & Token Calculator"
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(StudioSubtle)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Baseline 15s reel est. cost", style = MaterialTheme.typography.bodySmall, color = StudioInkMuted)
-                    Text(
-                        text = String.format(Locale.US, "₹%.2f", state.estimatedUnitCostFromRates),
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = StudioMono,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = StudioAccent
-                    )
-                }
-            }
-        }
-
-        items(state.modelRates, key = { it.id }) { rate ->
-            StudioCard(contentPadding = PaddingValues(14.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(rate.displayName, style = MaterialTheme.typography.titleSmall, color = StudioInk)
-                    StatusPill(text = rate.modeLabel, tone = PillTone.NEUTRAL)
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                if (rate.modeLabel.contains("TOKEN")) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = rate.inputRatePer1MInr,
-                            onValueChange = { v ->
-                                val clean = filterDecimal(v)
-                                onUpdateModelRate(rate.id) { it.copy(inputRatePer1MInr = clean) }
-                            },
-                            label = { Text("Input ₹ / 1M") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = StudioMono),
-                            colors = colors,
-                            modifier = Modifier.weight(1f).testTag("rate_in_${rate.id}")
-                        )
-                        OutlinedTextField(
-                            value = rate.outputRatePer1MInr,
-                            onValueChange = { v ->
-                                val clean = filterDecimal(v)
-                                onUpdateModelRate(rate.id) { it.copy(outputRatePer1MInr = clean) }
-                            },
-                            label = { Text("Output ₹ / 1M") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = StudioMono),
-                            colors = colors,
-                            modifier = Modifier.weight(1f).testTag("rate_out_${rate.id}")
-                        )
-                    }
-                } else {
-                    OutlinedTextField(
-                        value = rate.perSecondRateInr,
-                        onValueChange = { v ->
-                            val clean = filterDecimal(v)
-                            onUpdateModelRate(rate.id) { it.copy(perSecondRateInr = clean) }
-                        },
-                        label = { Text("Rate ₹ / sec") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = StudioMono),
-                        colors = colors,
-                        modifier = Modifier.fillMaxWidth().testTag("rate_sec_${rate.id}")
-                    )
-                }
-            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Saves Supabase, AI Keys & Rates, and Payments to both local stores (AES-GCM encrypted when App Lock is ON).",
+                style = MaterialTheme.typography.labelSmall,
+                color = StudioInkMuted
+            )
         }
 
         item { Spacer(modifier = Modifier.height(12.dp)) }
@@ -530,10 +497,7 @@ private fun MaskedSecretField(
         placeholder = { Text(placeholder) },
         leadingIcon = { Icon(leadingIcon, contentDescription = null, tint = StudioInkMuted, modifier = Modifier.size(16.dp)) },
         trailingIcon = {
-            IconButton(
-                onClick = onToggleVisible,
-                modifier = Modifier.testTag(eyeTestTag)
-            ) {
+            IconButton(onClick = onToggleVisible, modifier = Modifier.testTag(eyeTestTag)) {
                 Icon(
                     if (isVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                     contentDescription = if (isVisible) "Mask key" else "Reveal key",
@@ -570,12 +534,7 @@ private fun SlotTestActionRow(
             enabled = status != AiSlotStatus.CHECKING,
             onClick = onTestClick,
             leadingIcon = {
-                Icon(
-                    imageVector = Icons.Filled.PlayArrow,
-                    contentDescription = null,
-                    tint = StudioInk,
-                    modifier = Modifier.size(16.dp)
-                )
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = StudioInk, modifier = Modifier.size(16.dp))
             },
             modifier = Modifier.testTag("ai_slot_test_$slotId")
         )
@@ -595,10 +554,3 @@ private fun filterDecimal(raw: String): String {
         filtered.substring(0, dotIdx + 1) + filtered.substring(dotIdx + 1).replace(".", "")
     } else filtered
 }
-
-private data class SecretKeySpec(
-    val id: String,
-    val label: String,
-    val value: String,
-    val onChange: (String) -> Unit
-)

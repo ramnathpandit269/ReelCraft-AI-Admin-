@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Visibility
@@ -80,6 +81,7 @@ import com.example.ui.theme.StudioBorder
 import com.example.ui.theme.StudioInk
 import com.example.ui.theme.StudioInkMuted
 import com.example.ui.theme.StudioMono
+import com.example.ui.theme.StudioOnAccent
 import com.example.ui.theme.StudioSubtle
 import com.example.ui.theme.StudioSuccess
 import com.example.ui.theme.StudioSurface
@@ -90,6 +92,7 @@ import java.util.Locale
 fun PaymentsPanelScreen(
     state: AdminUiState,
     onConfigChange: ((PaymentGatewayConfig) -> PaymentGatewayConfig) -> Unit,
+    onSaveGateway: () -> Unit,
     onTestGateway: () -> Unit,
     onOpenSupabasePanel: () -> Unit,
     onToast: (String) -> Unit,
@@ -99,7 +102,7 @@ fun PaymentsPanelScreen(
     val colors = studioFieldColors()
     val revealed = remember { mutableStateMapOf<String, Boolean>() }
     val cfg = state.paymentGatewayConfig
-    val webhookUrl = cfg.resolvedWebhookUrl(state.r2Config.workerGatewayUrl)
+    val webhookUrl = cfg.resolvedWebhookUrl(state.supabaseConfig.adminWorkerEndpoint)
 
     val statusLabel = when (state.paymentGatewayState) {
         ConnectionState.CONNECTED -> "Ready"
@@ -123,9 +126,20 @@ fun PaymentsPanelScreen(
         item {
             StudioCard {
                 StudioSectionHeader(
-                    title = "Payment Provider",
+                    title = "Payments",
                     subtitle = state.paymentGatewayStatusNote,
-                    trailing = { StatusPill(text = statusLabel.uppercase(), tone = statusTone, showDot = true) }
+                    trailing = {
+                        if (state.vaultSavedAtLabel != null) {
+                            StatusPill(
+                                text = "Saved at ${state.vaultSavedAtLabel}",
+                                tone = PillTone.SUCCESS,
+                                showDot = true,
+                                modifier = Modifier.testTag("payments_saved_badge")
+                            )
+                        } else {
+                            StatusPill(text = statusLabel.uppercase(), tone = statusTone, showDot = true)
+                        }
+                    }
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -186,19 +200,29 @@ fun PaymentsPanelScreen(
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
-                PrimaryStudioButton(
-                    text = if (state.paymentGatewayState == ConnectionState.CHECKING) "Testing…" else "Test Gateway",
-                    enabled = state.paymentGatewayState != ConnectionState.CHECKING,
-                    onClick = onTestGateway,
-                    leadingIcon = {
-                        if (state.paymentGatewayState == ConnectionState.CHECKING) {
-                            CircularProgressIndicator(color = StudioSurface, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                        } else {
-                            Icon(Icons.Filled.NetworkCheck, contentDescription = null, tint = StudioSurface, modifier = Modifier.size(18.dp))
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().testTag("test_gateway_button")
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrimaryStudioButton(
+                        text = "Save Gateway",
+                        onClick = onSaveGateway,
+                        leadingIcon = {
+                            Icon(Icons.Filled.Save, contentDescription = null, tint = StudioOnAccent, modifier = Modifier.size(18.dp))
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("save_gateway_button")
+                    )
+                    SecondaryStudioButton(
+                        text = if (state.paymentGatewayState == ConnectionState.CHECKING) "Testing…" else "Test Gateway",
+                        enabled = state.paymentGatewayState != ConnectionState.CHECKING,
+                        onClick = onTestGateway,
+                        leadingIcon = {
+                            if (state.paymentGatewayState == ConnectionState.CHECKING) {
+                                CircularProgressIndicator(color = StudioInk, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                            } else {
+                                Icon(Icons.Filled.NetworkCheck, contentDescription = null, tint = StudioInk, modifier = Modifier.size(18.dp))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("test_gateway_button")
+                    )
+                }
             }
         }
 
@@ -389,7 +413,7 @@ fun PaymentsPanelScreen(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         SecondaryStudioButton(
-                            text = "Open Supabase Panel",
+                            text = "Open Supabase",
                             onClick = onOpenSupabasePanel,
                             leadingIcon = { Icon(Icons.Filled.Storage, contentDescription = null, tint = StudioInk, modifier = Modifier.size(16.dp)) }
                         )

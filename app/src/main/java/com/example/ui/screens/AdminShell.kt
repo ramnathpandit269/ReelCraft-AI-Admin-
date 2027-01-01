@@ -113,8 +113,8 @@ fun AdminShell(
     }
 
     val topBadgeText = when {
-        state.supabaseState == ConnectionState.CONNECTED && state.r2State == ConnectionState.CONNECTED -> "LIVE"
-        state.supabaseState == ConnectionState.CONNECTED || state.r2State == ConnectionState.CONNECTED -> "PARTIAL"
+        state.supabaseState == ConnectionState.CONNECTED && state.aiGatewayState == ConnectionState.CONNECTED -> "LIVE"
+        state.supabaseState == ConnectionState.CONNECTED || state.aiGatewayState == ConnectionState.CONNECTED -> "PARTIAL"
         else -> "OFFLINE"
     }
     val topBadgeTone = when (topBadgeText) {
@@ -204,17 +204,13 @@ fun AdminShell(
                             onRequestRunSql = { viewModel.requestRunSql() },
                             onConfirmDangerousSql = { viewModel.confirmDangerousSql() },
                             onDismissDangerModal = { viewModel.dismissSqlDangerModal() },
-                            onR2ConfigChange = { viewModel.updateR2Config(it) },
-                            onTestR2Connection = { viewModel.testR2Connection() },
-                            onRunTempCleanupNow = { viewModel.runTempCleanupNow() },
                             onAiKeysChange = { viewModel.updateAiKeysConfig(it) },
-                            onSaveAiKeysNotice = { viewModel.saveAiKeysNotice() },
                             onTestAiSlot = { slotId, label, value, isEndpointUrl ->
                                 viewModel.testAiSlot(slotId, label, value, isEndpointUrl)
                             },
-                            onUpdateModelRate = { id, fn -> viewModel.updateModelRate(id, fn) },
                             onPaymentConfigChange = { viewModel.updatePaymentGatewayConfig(it) },
                             onTestPaymentGateway = { viewModel.testPaymentGateway() },
+                            onSaveVault = { label -> viewModel.saveVault(label) },
                             onUserSearchChange = { viewModel.updateUserSearch(it) },
                             onSelectUserForSheet = { viewModel.selectUserForSheet(it) },
                             onAssignPrivateDiscount = { uid, type, valStr, exp, maxUses, msg ->
@@ -241,15 +237,14 @@ fun AdminShell(
         TemplateEditorSheet(
             initialTemplate = editing,
             isExisting = isExisting,
-            r2Config = state.r2Config,
-            modelRates = state.modelRates,
+            supabaseConfig = state.supabaseConfig,
             aiKeysConfig = state.aiKeysConfig,
-            remainingQuotaMb = state.remainingTemplateQuotaMb,
+            remainingStorageMb = state.remainingStorageMb,
             onDismiss = { viewModel.closeTemplateSheet() },
             onSave = { viewModel.saveTemplate(it) },
             onPublish = { viewModel.publishTemplateVersion(it) },
             onRollback = { id, snap -> viewModel.rollbackTemplate(id, snap) },
-            onOpenR2Settings = { viewModel.openSettingsSubPage(SettingsSubPage.R2_WORKER) },
+            onOpenSupabaseSettings = { viewModel.openSettingsSubPage(SettingsSubPage.SUPABASE) },
             onCopiedToast = { viewModel.showToast(it) }
         )
     }
@@ -276,28 +271,26 @@ private fun AdminTopBar(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    AppBrandMark(sizeDp = 34)
+                    AppBrandMark(sizeDp = 32)
                     Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "ReelCraft Admin",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = StudioInk,
+                            maxLines = 1
+                        )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                "ReelCraft Admin",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = StudioInk,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                             StatusPill(text = badgeText, tone = badgeTone)
+                            Text(
+                                "CONTROL",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = StudioMono),
+                                color = StudioInkMuted,
+                                maxLines = 1
+                            )
                         }
-                        Text(
-                            "CONTROL PANEL · ISOLATED",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = StudioMono),
-                            color = StudioInkMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
 

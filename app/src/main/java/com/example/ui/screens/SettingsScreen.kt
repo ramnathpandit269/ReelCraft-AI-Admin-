@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.People
@@ -40,16 +39,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.AiKeysConfig
 import com.example.model.ConnectedUserRecord
 import com.example.model.ConnectionState
 import com.example.model.DiscountType
 import com.example.model.LockType
-import com.example.model.ModelRateConfig
 import com.example.model.PaymentGatewayConfig
-import com.example.model.R2WorkerConfig
 import com.example.model.SettingsSubPage
 import com.example.model.SupabaseConfig
 import com.example.ui.components.PillTone
@@ -58,7 +54,6 @@ import com.example.ui.screens.settings.AiKeysPanelScreen
 import com.example.ui.screens.settings.AppLockPanelScreen
 import com.example.ui.screens.settings.AppearancePanelScreen
 import com.example.ui.screens.settings.PaymentsPanelScreen
-import com.example.ui.screens.settings.R2WorkerPanelScreen
 import com.example.ui.screens.settings.RegionInsightsPanelScreen
 import com.example.ui.screens.settings.SupabasePanelScreen
 import com.example.ui.screens.settings.UsersDiscountsPanelScreen
@@ -86,18 +81,14 @@ fun SettingsScreen(
     onRequestRunSql: () -> Unit,
     onConfirmDangerousSql: () -> Unit,
     onDismissDangerModal: () -> Unit,
-    // R2 Worker Panel
-    onR2ConfigChange: ((R2WorkerConfig) -> R2WorkerConfig) -> Unit,
-    onTestR2Connection: () -> Unit,
-    onRunTempCleanupNow: () -> Unit,
-    // AI Keys & Token Costs Panel
+    // AI Keys & Per-Provider Rates Panel
     onAiKeysChange: ((AiKeysConfig) -> AiKeysConfig) -> Unit,
-    onSaveAiKeysNotice: () -> Unit,
     onTestAiSlot: (slotId: String, label: String, value: String, isEndpointUrl: Boolean) -> Unit,
-    onUpdateModelRate: (String, (ModelRateConfig) -> ModelRateConfig) -> Unit,
     // Payments & Gateway Panel
     onPaymentConfigChange: ((PaymentGatewayConfig) -> PaymentGatewayConfig) -> Unit,
     onTestPaymentGateway: () -> Unit,
+    // Persistent Vault Save
+    onSaveVault: (sourceLabel: String) -> Unit,
     // Users & Private Discounts Panel
     onUserSearchChange: (String) -> Unit,
     onSelectUserForSheet: (ConnectedUserRecord?) -> Unit,
@@ -126,6 +117,7 @@ fun SettingsScreen(
                 SettingsSubPage.SUPABASE -> SupabasePanelScreen(
                     state = state,
                     onConfigChange = onSupabaseConfigChange,
+                    onSaveConnection = { onSaveVault("Supabase") },
                     onTestConnection = onTestSupabaseConnection,
                     onLoadSqlTemplate = onLoadSqlTemplate,
                     onSqlDraftChange = onSqlDraftChange,
@@ -135,25 +127,17 @@ fun SettingsScreen(
                     onCopiedToast = onToast,
                     modifier = Modifier.weight(1f)
                 )
-                SettingsSubPage.R2_WORKER -> R2WorkerPanelScreen(
-                    state = state,
-                    onConfigChange = onR2ConfigChange,
-                    onTestConnection = onTestR2Connection,
-                    onRunCleanupNow = onRunTempCleanupNow,
-                    onToast = onToast,
-                    modifier = Modifier.weight(1f)
-                )
                 SettingsSubPage.AI_KEYS -> AiKeysPanelScreen(
                     state = state,
                     onKeysChange = onAiKeysChange,
-                    onSaveKeysNotice = onSaveAiKeysNotice,
+                    onSaveVault = { onSaveVault("Vault") },
                     onTestAiSlot = onTestAiSlot,
-                    onUpdateModelRate = onUpdateModelRate,
                     modifier = Modifier.weight(1f)
                 )
                 SettingsSubPage.PAYMENTS -> PaymentsPanelScreen(
                     state = state,
                     onConfigChange = onPaymentConfigChange,
+                    onSaveGateway = { onSaveVault("Gateway") },
                     onTestGateway = onTestPaymentGateway,
                     onOpenSupabasePanel = { onOpenSubPage(SettingsSubPage.SUPABASE) },
                     onToast = onToast,
@@ -208,10 +192,11 @@ fun SettingsScreen(
 
         item {
             SettingsMenuTile(
-                title = "Supabase Panel",
-                subtitle = "Connection, SchemaContract RLS audit & SQL editor",
+                title = "Supabase",
+                subtitle = "Database, Storage (1 GB), RLS & SQL",
                 badgeText = state.supabaseState.label,
                 badgeTone = state.supabaseState.toPillTone(),
+                savedLabel = state.vaultSavedAtLabel,
                 icon = Icons.Filled.Storage,
                 testTag = "settings_menu_supabase",
                 onClick = { onOpenSubPage(SettingsSubPage.SUPABASE) }
@@ -220,22 +205,11 @@ fun SettingsScreen(
 
         item {
             SettingsMenuTile(
-                title = "Cloudflare R2 & Worker",
-                subtitle = "Worker URL, 5 GB quota bars, 2-hour cron & upload test",
-                badgeText = state.r2State.label,
-                badgeTone = state.r2State.toPillTone(),
-                icon = Icons.Filled.Cloud,
-                testTag = "settings_menu_r2",
-                onClick = { onOpenSubPage(SettingsSubPage.R2_WORKER) }
-            )
-        }
-
-        item {
-            SettingsMenuTile(
-                title = "AI Keys & Token Costs",
-                subtitle = "Masked Worker secrets & editable per-model rate table",
+                title = "AI Keys",
+                subtitle = "API keys & single per-provider rates",
                 badgeText = state.aiGatewayState.label,
                 badgeTone = state.aiGatewayState.toPillTone(),
+                savedLabel = state.vaultSavedAtLabel,
                 icon = Icons.Filled.Key,
                 testTag = "settings_menu_ai_keys",
                 onClick = { onOpenSubPage(SettingsSubPage.AI_KEYS) }
@@ -244,10 +218,11 @@ fun SettingsScreen(
 
         item {
             SettingsMenuTile(
-                title = "Payments & Gateway",
-                subtitle = "Dynamic UPI QR expiry, webhooks & orders ledger",
+                title = "Payments",
+                subtitle = "Dynamic UPI QR expiry, webhooks & ledger",
                 badgeText = if (state.paymentGatewayState == ConnectionState.CONNECTED) "READY" else "NOT SET",
                 badgeTone = if (state.paymentGatewayState == ConnectionState.CONNECTED) PillTone.SUCCESS else PillTone.NEUTRAL,
+                savedLabel = state.vaultSavedAtLabel,
                 icon = Icons.Filled.Payments,
                 testTag = "settings_menu_payments",
                 onClick = { onOpenSubPage(SettingsSubPage.PAYMENTS) }
@@ -257,8 +232,8 @@ fun SettingsScreen(
         item {
             val activeDisc = state.privateDiscounts.count { it.isActive }
             SettingsMenuTile(
-                title = "Users & Private Discounts",
-                subtitle = "Spending summaries & account-only rewards (owner RLS)",
+                title = "Users",
+                subtitle = "Spending summaries & private rewards",
                 badgeText = if (state.connectedUsers.isEmpty() && activeDisc == 0) "EMPTY" else "${state.connectedUsers.size} USERS",
                 badgeTone = if (state.connectedUsers.isEmpty()) PillTone.NEUTRAL else PillTone.SUCCESS,
                 icon = Icons.Filled.People,
@@ -269,8 +244,8 @@ fun SettingsScreen(
 
         item {
             SettingsMenuTile(
-                title = "Region Insights",
-                subtitle = "Coarse Country → State → City counts (zero GPS)",
+                title = "Regions",
+                subtitle = "Coarse Country → State → City (no GPS)",
                 badgeText = if (state.regionStats.isEmpty()) "EMPTY" else "${state.regionStats.size} REGIONS",
                 badgeTone = if (state.regionStats.isEmpty()) PillTone.NEUTRAL else PillTone.SUCCESS,
                 icon = Icons.Filled.Public,
@@ -295,8 +270,8 @@ fun SettingsScreen(
         item {
             val armed = state.lockSettings.isEnabled
             SettingsMenuTile(
-                title = "App Lock & Security",
-                subtitle = if (armed) "Active · ${state.lockSettings.lockType.displayName} (SHA-256 salted)" else "3-mode lock: PIN, Password, or 3×3 Pattern",
+                title = "App Lock",
+                subtitle = if (armed) "Active · ${state.lockSettings.lockType.displayName} (SHA-256 salted)" else "PIN, Password, or 3×3 Pattern",
                 badgeText = if (armed) "ARMED" else "OFF",
                 badgeTone = if (armed) PillTone.SUCCESS else PillTone.NEUTRAL,
                 icon = Icons.Filled.Shield,
@@ -344,15 +319,13 @@ private fun SettingsSubPageHeader(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,
                         color = StudioInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 2
                     )
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = StudioInkMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 2
                     )
                 }
             }
@@ -369,6 +342,7 @@ private fun SettingsMenuTile(
     badgeTone: PillTone,
     icon: ImageVector,
     testTag: String,
+    savedLabel: String? = null,
     highlightIcon: Boolean = false,
     onClick: () -> Unit
 ) {
@@ -411,8 +385,7 @@ private fun SettingsMenuTile(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,
                         color = StudioInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 2,
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     StatusPill(text = badgeText, tone = badgeTone)
@@ -422,9 +395,12 @@ private fun SettingsMenuTile(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = StudioInkMuted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 2
                 )
+                if (!savedLabel.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    StatusPill(text = "Saved at $savedLabel", tone = PillTone.SUCCESS)
+                }
             }
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,

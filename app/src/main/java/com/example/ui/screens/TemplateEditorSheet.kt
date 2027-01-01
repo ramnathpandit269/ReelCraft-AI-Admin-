@@ -49,10 +49,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.model.ALL_VIDEO_LANGUAGES
 import com.example.model.AiKeysConfig
-import com.example.model.ModelRateConfig
-import com.example.model.R2WorkerConfig
 import com.example.model.ReelTemplate
 import com.example.model.SlotType
+import com.example.model.SupabaseConfig
 import com.example.model.TemplateAssetState
 import com.example.model.TemplateCategory
 import com.example.model.TemplateSlot
@@ -94,15 +93,14 @@ private enum class EditorSection(val label: String) {
 fun TemplateEditorSheet(
     initialTemplate: ReelTemplate,
     isExisting: Boolean,
-    r2Config: R2WorkerConfig,
-    modelRates: List<ModelRateConfig>,
+    supabaseConfig: SupabaseConfig,
     aiKeysConfig: AiKeysConfig,
-    remainingQuotaMb: Double,
+    remainingStorageMb: Double,
     onDismiss: () -> Unit,
     onSave: (ReelTemplate) -> Unit,
     onPublish: (ReelTemplate) -> Unit,
     onRollback: (String, TemplateVersionSnapshot) -> Unit,
-    onOpenR2Settings: () -> Unit,
+    onOpenSupabaseSettings: () -> Unit,
     onCopiedToast: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -122,7 +120,7 @@ fun TemplateEditorSheet(
     var aspectRatios by remember(initialTemplate.id, initialTemplate.versionTag) { mutableStateOf(initialTemplate.aspectRatios.toSet()) }
     var audioKeyword by remember(initialTemplate.id, initialTemplate.versionTag) { mutableStateOf(initialTemplate.audioSearchKeyword) }
     var igReelUrl by remember(initialTemplate.id, initialTemplate.versionTag) { mutableStateOf(initialTemplate.igReelUrl) }
-    var r2UploadUrl by remember(initialTemplate.id, initialTemplate.versionTag) { mutableStateOf(initialTemplate.r2UploadUrl) }
+    var storageAssetUrl by remember(initialTemplate.id, initialTemplate.versionTag) { mutableStateOf(initialTemplate.storageAssetUrl) }
     var languages by remember(initialTemplate.id, initialTemplate.versionTag) { mutableStateOf(initialTemplate.videoLanguages.toSet()) }
     var workflowStatus by remember(initialTemplate.id, initialTemplate.versionTag) { mutableStateOf(initialTemplate.workflowStatus) }
     var timelineSlots by remember(initialTemplate.id, initialTemplate.versionTag) { mutableStateOf(initialTemplate.timelineSlots) }
@@ -139,38 +137,38 @@ fun TemplateEditorSheet(
         setAsset: (TemplateAssetState) -> Unit
     ) {
         val (name, sizeMb) = readFileMeta(context, uri)
-        if (!r2Config.isConfigured) {
+        if (!supabaseConfig.isConfigured) {
             setAsset(
                 TemplateAssetState(
                     kind = kind,
                     fileName = name,
                     sizeMb = sizeMb,
-                    errorMessage = "Connect Cloudflare R2 in Settings to upload."
+                    errorMessage = "Connect Supabase in Settings to upload."
                 )
             )
-            onCopiedToast("Connect Cloudflare R2 to upload.")
+            onCopiedToast("Connect Supabase to upload.")
             return
         }
-        if (sizeMb > remainingQuotaMb) {
+        if (sizeMb > remainingStorageMb) {
             setAsset(
                 TemplateAssetState(
                     kind = kind,
                     fileName = name,
                     sizeMb = sizeMb,
-                    errorMessage = "Exceeds remaining ${"%.1f".format(remainingQuotaMb)} MB of ${"%.0f".format(r2Config.templateQuotaGb)} GB quota."
+                    errorMessage = "Exceeds remaining ${"%.0f".format(remainingStorageMb)} MB of Supabase Storage (1 GB Free)."
                 )
             )
-            onCopiedToast("Upload blocked: exceeds template quota.")
+            onCopiedToast("Upload blocked: exceeds 1 GB storage limit.")
             return
         }
         scope.launch {
-            val res = AdminApi.requestPresignedUploadUrl(
-                config = r2Config,
+            val res = AdminApi.requestSupabaseUploadUrl(
+                config = supabaseConfig,
                 templateId = initialTemplate.id,
                 assetKind = kind,
                 fileName = name
             )
-            res.onSuccess { presignUrl ->
+            res.onSuccess { targetUrl ->
                 setAsset(
                     TemplateAssetState(
                         kind = kind,
@@ -179,21 +177,21 @@ fun TemplateEditorSheet(
                         progress = 0f,
                         isUploading = false,
                         isUploaded = false,
-                        r2UrlStub = presignUrl
+                        storageUrlStub = targetUrl
                     )
                 )
-                r2UploadUrl = presignUrl
-                onCopiedToast("Presign endpoint prepared for $name. Complete PUT via Worker.")
+                storageAssetUrl = targetUrl
+                onCopiedToast("Supabase Storage path prepared for $name.")
             }.onFailure { err ->
                 setAsset(
                     TemplateAssetState(
                         kind = kind,
                         fileName = name,
                         sizeMb = sizeMb,
-                        errorMessage = err.message ?: "Connect Cloudflare R2 to upload."
+                        errorMessage = err.message ?: "Connect Supabase to upload."
                     )
                 )
-                onCopiedToast(err.message ?: "Connect Cloudflare R2 to upload.")
+                onCopiedToast(err.message ?: "Connect Supabase to upload.")
             }
         }
     }
@@ -223,7 +221,7 @@ fun TemplateEditorSheet(
         audioSearchKeyword = audioKeyword,
         igReelUrl = igReelUrl,
         videoLanguages = languages.toList(),
-        r2UploadUrl = r2UploadUrl,
+        storageAssetUrl = storageAssetUrl,
         isActive = workflowStatus == com.example.model.TemplateWorkflowStatus.LIVE,
         workflowStatus = workflowStatus,
         versionTag = initialTemplate.versionTag,
@@ -342,11 +340,11 @@ fun TemplateEditorSheet(
                         }
 
                         Text(
-                            text = "Upload Studio Assets (${String.format("%.0f", remainingQuotaMb)} MB free of ${String.format("%.0f", r2Config.templateQuotaGb)} GB)",
+                            text = "Supabase Storage (1 GB Free)",
                             style = MaterialTheme.typography.labelLarge,
                             color = StudioInk
                         )
-                        if (!r2Config.isConfigured) {
+                        if (!supabaseConfig.isConfigured) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = StudioAmberSoft,
@@ -356,9 +354,9 @@ fun TemplateEditorSheet(
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable {
                                         onDismiss()
-                                        onOpenR2Settings()
+                                        onOpenSupabaseSettings()
                                     }
-                                    .testTag("editor_connect_r2_banner")
+                                    .testTag("editor_connect_supabase_banner")
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -367,46 +365,46 @@ fun TemplateEditorSheet(
                                 ) {
                                     Icon(Icons.Filled.CloudOff, contentDescription = null, tint = StudioAmber, modifier = Modifier.size(18.dp))
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("Connect Cloudflare R2 to upload", style = MaterialTheme.typography.titleSmall, color = StudioInk)
-                                        Text("Tap to configure Worker Gateway URL & Bucket.", style = MaterialTheme.typography.bodySmall, color = StudioInkMuted)
+                                        Text("Connect Supabase to upload", style = MaterialTheme.typography.titleSmall, color = StudioInk)
+                                        Text("Tap to configure Supabase URL & Anon Key.", style = MaterialTheme.typography.bodySmall, color = StudioInkMuted)
                                     }
-                                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open R2 Settings", tint = StudioAmber, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open Supabase", tint = StudioAmber, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
                         AssetUploadCard(
                             title = "Preview Video (.mp4)",
-                            subtitle = if (r2Config.isConfigured) "Zero-permission picker · R2 presigned URL" else "Connect Cloudflare R2 to upload",
+                            subtitle = if (supabaseConfig.isConfigured) "Zero-permission picker · Supabase Storage" else "Connect Supabase to upload",
                             icon = Icons.Filled.VideoFile,
                             asset = previewAsset,
-                            remainingQuotaMb = remainingQuotaMb,
+                            remainingQuotaMb = remainingStorageMb,
                             testTagPrefix = "asset_video",
                             onPickFile = { videoPicker.launch(arrayOf("video/mp4", "video/*")) }
                         )
                         AssetUploadCard(
                             title = "Poster Thumbnail (.jpg/.png)",
-                            subtitle = if (r2Config.isConfigured) "Cover art shown in Customer App feed" else "Connect Cloudflare R2 to upload",
+                            subtitle = if (supabaseConfig.isConfigured) "Cover art shown in Customer App feed" else "Connect Supabase to upload",
                             icon = Icons.Filled.Image,
                             asset = posterAsset,
-                            remainingQuotaMb = remainingQuotaMb,
+                            remainingQuotaMb = remainingStorageMb,
                             testTagPrefix = "asset_poster",
                             onPickFile = { posterPicker.launch(arrayOf("image/jpeg", "image/png", "image/*")) }
                         )
                         AssetUploadCard(
                             title = "Audio / SFX Pack",
-                            subtitle = if (r2Config.isConfigured) "Optional audio stems or .zip SFX bundle" else "Connect Cloudflare R2 to upload",
+                            subtitle = if (supabaseConfig.isConfigured) "Optional audio stems or .zip SFX bundle" else "Connect Supabase to upload",
                             icon = Icons.Filled.AudioFile,
                             asset = audioAsset,
-                            remainingQuotaMb = remainingQuotaMb,
+                            remainingQuotaMb = remainingStorageMb,
                             testTagPrefix = "asset_audio",
                             onPickFile = { audioPicker.launch(arrayOf("audio/*", "application/zip", "*/*")) }
                         )
 
                         OutlinedTextField(
-                            value = r2UploadUrl,
-                            onValueChange = { r2UploadUrl = it },
-                            label = { Text("R2 Template Pack URL") },
-                            placeholder = { Text("Populated via Worker presign endpoint") },
+                            value = storageAssetUrl,
+                            onValueChange = { storageAssetUrl = it },
+                            label = { Text("Storage Asset URL") },
+                            placeholder = { Text("Supabase Storage object URL") },
                             singleLine = true,
                             colors = colors,
                             modifier = Modifier.fillMaxWidth()
@@ -436,7 +434,6 @@ fun TemplateEditorSheet(
                     EditorSection.PRICING_TIMELINE -> {
                         PricingAndSpecsSection(
                             draft = draft,
-                            modelRates = modelRates,
                             aiKeysConfig = aiKeysConfig,
                             mrpText = mrpText,
                             priceText = priceText,

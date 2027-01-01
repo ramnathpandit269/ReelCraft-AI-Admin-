@@ -162,7 +162,7 @@ fun UsersDiscountsPanelScreen(
                         if (state.connectedUsers.isEmpty()) {
                             Spacer(modifier = Modifier.height(14.dp))
                             PrimaryStudioButton(
-                                text = "Open Supabase Panel",
+                                text = "Open Supabase",
                                 onClick = onOpenSupabasePanel,
                                 leadingIcon = { Icon(Icons.Filled.Storage, contentDescription = null, tint = StudioSurface, modifier = Modifier.size(16.dp)) }
                             )

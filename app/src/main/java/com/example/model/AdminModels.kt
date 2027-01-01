@@ -10,15 +10,14 @@ enum class AdminTab(val label: String, val shortLabel: String) {
 }
 
 enum class SettingsSubPage(val title: String, val subtitle: String) {
-    HUB("Settings", "Connections, security & pricing rates"),
-    SUPABASE("Supabase Panel", "Database schema, RLS audit & SQL editor"),
-    R2_WORKER("Cloudflare R2 & Worker", "Storage quotas, cron cleanup & upload test"),
-    AI_KEYS("AI Keys & Token Costs", "Secret keys note & editable per-model rates"),
-    PAYMENTS("Payments & Gateway", "Dynamic UPI QR, webhooks & ledger"),
-    USERS_DISCOUNTS("Users & Private Discounts", "Spending summary & account-only rewards"),
-    REGION_INSIGHTS("Region Insights", "Coarse country/state/city counts (no GPS)"),
-    APPEARANCE("Appearance", "Choose Light, Dark, or Night eye-care mode"),
-    APP_LOCK("App Lock & Security", "3-mode salted SHA-256 access lock")
+    HUB("Settings", "Connections, security & rates"),
+    SUPABASE("Supabase", "Database, storage, RLS & SQL"),
+    AI_KEYS("AI Keys", "Keys & per-provider rates"),
+    PAYMENTS("Payments", "UPI QR, webhooks & ledger"),
+    USERS_DISCOUNTS("Users", "Spending & private rewards"),
+    REGION_INSIGHTS("Regions", "Country/state/city (no GPS)"),
+    APPEARANCE("Appearance", "Light, Dark, or Night mode"),
+    APP_LOCK("App Lock", "SHA-256 PIN, Password & Pattern")
 }
 
 enum class ConnectionState(val label: String) {
@@ -86,7 +85,7 @@ data class TemplateAssetState(
     val progress: Float = 0f,
     val isUploading: Boolean = false,
     val isUploaded: Boolean = false,
-    val r2UrlStub: String = "",
+    val storageUrlStub: String = "",
     val errorMessage: String? = null
 )
 
@@ -149,7 +148,7 @@ data class ReelTemplate(
     val audioSearchKeyword: String,
     val igReelUrl: String,
     val videoLanguages: List<String>,
-    val r2UploadUrl: String,
+    val storageAssetUrl: String,
     val isActive: Boolean,
     val workflowStatus: TemplateWorkflowStatus = TemplateWorkflowStatus.DRAFT,
     val versionTag: String = "v1.0",
@@ -263,7 +262,7 @@ data class ReelTemplate(
   "audio_search_keyword": "${escapeJson(audioSearchKeyword)}",
   "ig_reel_url": "${escapeJson(igReelUrl)}",
   "video_languages": [$langs],
-  "r2_pack_url": "${escapeJson(r2UploadUrl)}",
+  "storage_pack_url": "${escapeJson(storageAssetUrl)}",
   "include_whatsapp_price_badge": $includeWhatsappPriceBadge,
   "is_active": $isActive
 }
@@ -289,16 +288,6 @@ data class TokenUsageEntry(
     val createdAt: String
 )
 
-// Editable per-model rate configuration feeding the Pricing & Token Calculator
-data class ModelRateConfig(
-    val id: String,
-    val displayName: String,
-    val modeLabel: String,
-    val inputRatePer1MInr: String = "0",
-    val outputRatePer1MInr: String = "0",
-    val perSecondRateInr: String = "0"
-)
-
 data class MaintenanceConfig(
     val enabled: Boolean = false,
     val message: String = ""
@@ -312,19 +301,13 @@ data class AppRolloutConfig(
     val rolloutPercent: Int = 100
 )
 
-data class StorageUsage(
-    val tempUploadsGb: Double = 0.0,
-    val tempUploadsCapGb: Double = 5.0,
-    val templatePacksGb: Double = 0.0,
-    val templatePacksCapGb: Double = 5.0
-)
-
-data class CronCleanupStatus(
-    val lastCleanupLabel: String? = null,
-    val filesRemoved: Int? = null,
-    val freedMb: Int? = null,
-    val scheduleLabel: String = "Every 2 hours"
-)
+data class SupabaseStorageStatus(
+    val usedGb: Double = 0.0,
+    val capGb: Double = 1.0
+) {
+    val remainingMb: Double get() = ((capGb - usedGb).coerceAtLeast(0.0) * 1024.0)
+    val usedRatio: Float get() = if (capGb > 0.0) (usedGb / capGb).toFloat().coerceIn(0f, 1f) else 0f
+}
 
 // Settings Sub-Screen Connection Configs (NO hardcoded secret keys)
 data class SupabaseConfig(
@@ -333,15 +316,6 @@ data class SupabaseConfig(
     val adminWorkerEndpoint: String = ""
 ) {
     val isConfigured: Boolean get() = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
-}
-
-data class R2WorkerConfig(
-    val workerGatewayUrl: String = "",
-    val bucketName: String = "",
-    val templateQuotaGb: Double = 5.0,
-    val tempQuotaGb: Double = 5.0
-) {
-    val isConfigured: Boolean get() = workerGatewayUrl.isNotBlank() && bucketName.isNotBlank()
 }
 
 enum class BgRemoveProvider(val displayName: String, val slug: String) {
@@ -356,11 +330,16 @@ enum class AiSlotStatus(val label: String) {
     READY("Ready")
 }
 
+/**
+ * Single authoritative AI Keys & Rate config (ONE rate input per provider with exact billing unit).
+ */
 data class AiKeysConfig(
     val geminiRouterKey: String = "",
+    val geminiRatePer1MTokensInr: String = "0",
     val groqWhisperKey: String = "",
+    val whisperRatePerSecInr: String = "0",
     val sarvamTtsKey: String = "",
-    // Batch 6: Missing API slots (zero hardcoded keys; Worker secrets in LIVE mode)
+    val sarvamTtsRatePer1kCharsInr: String = "0",
     val sarvamTranslateKey: String = "",
     val translateRatePer1kCharsInr: String = "2.00",
     val bgRemoveProvider: BgRemoveProvider = BgRemoveProvider.API4AI,
@@ -403,40 +382,35 @@ data class DurationCostBreakdown(
 
 fun computeDurationCostBreakdown(
     durationSec: Int,
-    modelRates: List<ModelRateConfig>,
     aiKeys: AiKeysConfig,
     includeTranslate: Boolean = false,
     bgRemoveImages: Int = 0,
     heroClipSec: Int = 0
 ): DurationCostBreakdown {
     val durFactor = (durationSec.coerceAtLeast(1)) / 60.0
-    val gemini = modelRates.firstOrNull { it.id == "gemini_flash" }
-    val groq = modelRates.firstOrNull { it.id == "groq_whisper" }
-    val sarvamTts = modelRates.firstOrNull { it.id == "sarvam_tts" }
 
-    val inPer1M = gemini?.inputRatePer1MInr?.toDoubleOrNull() ?: 0.0
-    val outPer1M = gemini?.outputRatePer1MInr?.toDoubleOrNull() ?: 0.0
-    val whisperPerSec = groq?.perSecondRateInr?.toDoubleOrNull() ?: 0.0
-    val ttsInPer1M = sarvamTts?.inputRatePer1MInr?.toDoubleOrNull() ?: 0.0
-    val ttsOutPer1M = sarvamTts?.outputRatePer1MInr?.toDoubleOrNull() ?: 0.0
+    // Gemini blended ₹/1M tokens (~5.8k total tokens per 60s reel) + Groq Whisper ₹/sec
+    val geminiRatePer1M = aiKeys.geminiRatePer1MTokensInr.toDoubleOrNull() ?: 0.0
+    val whisperPerSec = aiKeys.whisperRatePerSecInr.toDoubleOrNull() ?: 0.0
+    val llmCost = (geminiRatePer1M * 0.0058 * durFactor) + (whisperPerSec * durationSec)
 
-    // Baseline token scaling proportional to reel duration (~4k in / 1.8k out per 60s)
-    val llmCost = (inPer1M * 0.004 * durFactor) + (outPer1M * 0.0018 * durFactor) + (whisperPerSec * durationSec)
-    val ttsCost = (ttsInPer1M * 0.002 * durFactor) + (ttsOutPer1M * 0.002 * durFactor)
+    // Sarvam TTS ₹/1,000 chars (~900 spoken chars per 60s narration)
+    val ttsRatePer1k = aiKeys.sarvamTtsRatePer1kCharsInr.toDoubleOrNull() ?: 0.0
+    val ttsCost = ttsRatePer1k * (0.9 * durFactor)
 
-    // Optional translation (~900 chars per 60s narration)
+    // Sarvam Translate ₹/1,000 chars (~900 chars per 60s narration)
     val translateRate = aiKeys.translateRatePer1kCharsInr.toDoubleOrNull() ?: 0.0
     val translateCost = if (includeTranslate) translateRate * (0.9 * durFactor) else 0.0
 
-    // Background removal images
+    // BG Remove ₹/image
     val bgRate = aiKeys.bgRemoveRatePerImageInr.toDoubleOrNull() ?: 0.0
     val bgCost = bgRate * bgRemoveImages.coerceAtLeast(0)
 
-    // Template video renderer (Remotion Lambda / FFmpeg Worker per 60s)
+    // Shotstack / Renderer ₹/60s render
     val renderRate = aiKeys.renderRatePer60sInr.toDoubleOrNull() ?: 0.0
     val renderCost = renderRate * durFactor
 
-    // Optional 3-5s AI Hero Video clip
+    // Hero AI Clip ₹/sec
     val heroRate = aiKeys.heroVideoRatePerSecInr.toDoubleOrNull() ?: 0.0
     val heroCost = heroRate * heroClipSec.coerceAtLeast(0)
 
@@ -583,11 +557,4 @@ data class RegionStatRow(
     val city: String,
     val activeUsers: Int,
     val updatedAt: String
-)
-
-fun defaultModelRates(): List<ModelRateConfig> = listOf(
-    ModelRateConfig("gemini_flash", "Gemini / AI Router", "PER 1M TOKENS"),
-    ModelRateConfig("groq_whisper", "Groq Whisper", "PER VIDEO SEC"),
-    ModelRateConfig("sarvam_tts", "Sarvam TTS", "PER 1M TOKENS"),
-    ModelRateConfig("i2v_render", "I2V Video Model (Opt.)", "PER VIDEO SEC")
 )

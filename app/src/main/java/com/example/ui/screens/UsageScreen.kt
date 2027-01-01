@@ -170,7 +170,7 @@ fun UsageScreen(
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = if (state.usageLedger.isEmpty()) {
-                                "Connect Supabase to stream live ${SchemaContract.TABLE_AI_USAGE_LOGS} rows and set your per-model token rates."
+                                "Connect Supabase to stream live ${SchemaContract.TABLE_AI_USAGE_LOGS} rows and set your per-provider AI rates."
                             } else {
                                 "Try clearing your search filter."
                             },
@@ -181,13 +181,13 @@ fun UsageScreen(
                             Spacer(modifier = Modifier.height(14.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PrimaryStudioButton(
-                                    text = "Supabase Panel",
+                                    text = "Supabase",
                                     onClick = { onOpenSettingsSubPage(SettingsSubPage.SUPABASE) },
                                     leadingIcon = { Icon(Icons.Filled.Storage, contentDescription = null, tint = StudioSurface, modifier = Modifier.size(16.dp)) },
                                     modifier = Modifier.weight(1f).testTag("usage_open_supabase_button")
                                 )
                                 SecondaryStudioButton(
-                                    text = "Token Rates",
+                                    text = "AI Keys",
                                     onClick = { onOpenSettingsSubPage(SettingsSubPage.AI_KEYS) },
                                     leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null, tint = StudioInk, modifier = Modifier.size(16.dp)) },
                                     modifier = Modifier.weight(1f).testTag("usage_open_ai_rates_button")
@@ -219,8 +219,7 @@ private fun UsageSummaryTile(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = StudioInkMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 2
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
@@ -231,8 +230,7 @@ private fun UsageSummaryTile(
                 fontSize = 18.sp
             ),
             color = valueColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 1
         )
     }
 }

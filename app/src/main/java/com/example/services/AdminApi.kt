@@ -2,7 +2,6 @@ package com.example.services
 
 import com.example.config.SchemaContract
 import com.example.model.ConnectionState
-import com.example.model.R2WorkerConfig
 import com.example.model.SqlDangerWarning
 import com.example.model.SqlExecutionResult
 import com.example.model.SupabaseConfig
@@ -46,17 +45,6 @@ object AdminApi {
             val targetUrl = config.adminWorkerEndpoint.trim()
                 .ifBlank { "${config.supabaseUrl.trimEnd('/')}/rest/v1/" }
             probeHttpEndpoint(targetUrl, "Supabase")
-        }
-
-    suspend fun testR2WorkerConnection(config: R2WorkerConfig): EndpointCheckResult =
-        withContext(Dispatchers.IO) {
-            if (config.workerGatewayUrl.isBlank() || config.bucketName.isBlank()) {
-                return@withContext EndpointCheckResult(
-                    ConnectionState.NOT_SET,
-                    "Enter Worker Gateway URL and R2 Bucket Name."
-                )
-            }
-            probeHttpEndpoint(config.workerGatewayUrl.trim(), "R2 Worker")
         }
 
     private fun probeHttpEndpoint(rawUrl: String, label: String): EndpointCheckResult {
@@ -125,17 +113,6 @@ object AdminApi {
         )
     }
 
-    suspend fun runTempCleanup(config: R2WorkerConfig): Result<String> {
-        if (!config.isConfigured) {
-            return Result.failure(
-                IllegalStateException("Cloudflare R2 Worker not configured yet.")
-            )
-        }
-        return Result.failure(
-            IllegalStateException("Backend Worker cron endpoint is not live yet for ${config.bucketName}.")
-        )
-    }
-
     suspend fun testPaymentGateway(
         gateway: com.example.model.PaymentGatewayConfig,
         workerGatewayUrl: String
@@ -150,7 +127,7 @@ object AdminApi {
         if (workerGatewayUrl.isBlank() && gateway.customWebhookUrl.isBlank()) {
             return@withContext EndpointCheckResult(
                 ConnectionState.OFFLINE,
-                "Credentials held locally. Configure Worker URL in R2 & Worker to verify webhook."
+                "Credentials saved locally. Add Worker URL in Supabase to verify webhook."
             )
         }
         probeHttpEndpoint(webhookTarget, "${gateway.provider.displayName} Webhook")
@@ -180,17 +157,17 @@ object AdminApi {
         EndpointCheckResult(ConnectionState.CONNECTED, "$slotLabel ready (held for Worker secrets).")
     }
 
-    suspend fun requestPresignedUploadUrl(
-        config: R2WorkerConfig,
+    suspend fun requestSupabaseUploadUrl(
+        config: SupabaseConfig,
         templateId: String,
         assetKind: String,
         fileName: String
     ): Result<String> {
         if (!config.isConfigured) {
-            return Result.failure(IllegalStateException("Connect Cloudflare R2 to upload."))
+            return Result.failure(IllegalStateException("Connect Supabase to upload."))
         }
         val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        val base = config.workerGatewayUrl.trimEnd('/')
-        return Result.success("$base/presign?bucket=${config.bucketName}&key=templates/$templateId/$assetKind/$safeName")
+        val base = config.supabaseUrl.trimEnd('/')
+        return Result.success("$base/storage/v1/object/templates/$templateId/$assetKind/$safeName")
     }
 }

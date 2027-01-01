@@ -117,7 +117,7 @@ class AdminCoreTest {
             audioSearchKeyword = "upbeat",
             igReelUrl = "",
             videoLanguages = listOf("Hindi"),
-            r2UploadUrl = "",
+            storageAssetUrl = "",
             isActive = false,
             workflowStatus = TemplateWorkflowStatus.DRAFT,
             versionTag = "v1.0",
@@ -140,6 +140,7 @@ class AdminCoreTest {
         assertTrue(json.contains("\"id\": \"tpl_test\""))
         assertTrue(json.contains("\"timeline_slots\""))
         assertTrue(json.contains("\"seo\""))
+        assertTrue(json.contains("\"storage_pack_url\": \"\""))
         assertTrue(json.contains("\"include_whatsapp_price_badge\": false"))
 
         val withBadgeJson = tpl.copy(includeWhatsappPriceBadge = true).toBlueprintJson()
@@ -154,31 +155,52 @@ class AdminCoreTest {
     }
 
     @Test
-    fun durationCostBreakdown_scalesAndAppliesSafetyBufferAndStoreTaxes() {
-        val rates = listOf(
-            com.example.model.ModelRateConfig("gemini_flash", "Gemini / AI Router", "PER 1M TOKENS", "100", "200", "0"),
-            com.example.model.ModelRateConfig("groq_whisper", "Groq Whisper", "PER VIDEO SEC", "0", "0", "0.05"),
-            com.example.model.ModelRateConfig("sarvam_tts", "Sarvam TTS", "PER 1M TOKENS", "50", "100", "0")
-        )
+    fun durationCostBreakdown_scalesWithSingleProviderRatesAndStoreTaxes() {
         val keys = com.example.model.AiKeysConfig(
+            geminiRatePer1MTokensInr = "100",
+            whisperRatePerSecInr = "0.05",
+            sarvamTtsRatePer1kCharsInr = "3.00",
             translateRatePer1kCharsInr = "2.00",
             bgRemoveRatePerImageInr = "0.47",
             renderRatePer60sInr = "2.20",
             heroVideoRatePerSecInr = "3.00"
         )
 
-        val c30 = com.example.model.computeDurationCostBreakdown(30, rates, keys, includeTranslate = true, bgRemoveImages = 2, heroClipSec = 4)
-        val c60 = com.example.model.computeDurationCostBreakdown(60, rates, keys, includeTranslate = true, bgRemoveImages = 2, heroClipSec = 4)
-        val c90 = com.example.model.computeDurationCostBreakdown(90, rates, keys, includeTranslate = true, bgRemoveImages = 2, heroClipSec = 4)
+        val c30 = com.example.model.computeDurationCostBreakdown(30, keys, includeTranslate = true, bgRemoveImages = 2, heroClipSec = 4)
+        val c60 = com.example.model.computeDurationCostBreakdown(60, keys, includeTranslate = true, bgRemoveImages = 2, heroClipSec = 4)
+        val c90 = com.example.model.computeDurationCostBreakdown(90, keys, includeTranslate = true, bgRemoveImages = 2, heroClipSec = 4)
 
         assertTrue(c90.actualCostInr > c60.actualCostInr)
         assertTrue(c60.actualCostInr > c30.actualCostInr)
         assertEquals(c60.actualCostInr * 2.0, c60.safetyBufferInr, 0.001)
         assertEquals(c60.safetyBufferInr * 1.18, c60.recommendedWebUpiPriceInr, 0.001)
         assertEquals(c60.safetyBufferInr * 1.15 * 1.18, c60.recommendedPlayStorePriceInr, 0.001)
+        // Sarvam TTS scales per 1,000 chars (~900 chars per 60s = 0.9 * rate)
+        assertEquals(2.70, c60.ttsCostInr, 0.001)
         assertEquals(0.94, c60.bgRemoveCostInr, 0.001)
         assertEquals(12.0, c60.heroClipCostInr, 0.001)
         assertEquals(2.20, c60.renderCostInr, 0.001)
         assertEquals(1.80, c60.translateCostInr, 0.001)
+    }
+
+    @Test
+    fun adminVaultCrypto_encryptsAndDecryptsWithAesGcm() {
+        val lock = com.example.model.LockSettingsState(
+            isEnabled = true,
+            lockType = com.example.model.LockType.PIN,
+            saltHex = "abc123salt",
+            hashHex = AppLockManager.computeSaltedSha256("abc123salt", "4829")
+        )
+        val wrongLock = lock.copy(saltHex = "other_salt")
+        val key = com.example.security.AdminVaultCrypto.deriveKeyFromLockState(lock)
+        val wrongKey = com.example.security.AdminVaultCrypto.deriveKeyFromLockState(wrongLock)
+
+        val secret = "{\"gemini\":\"test_secret_value_123\"}"
+        val envelope = com.example.security.AdminVaultCrypto.encryptAesGcm(secret, key)
+
+        assertTrue(com.example.security.AdminVaultCrypto.isEncryptedEnvelope(envelope))
+        assertFalse(envelope.contains("test_secret_value_123"))
+        assertEquals(secret, com.example.security.AdminVaultCrypto.decryptAesGcm(envelope, key))
+        assertNull(com.example.security.AdminVaultCrypto.decryptAesGcm(envelope, wrongKey))
     }
 }

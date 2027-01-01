@@ -2,8 +2,12 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="reelcraft_admin_lock_prefs.xml" />
+        <exclude domain="sharedpref" path="reelcraft_admin_vault_prefs.xml" />
+        <exclude domain="file" path="reelcraft_admin_vault.json" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="reelcraft_admin_lock_prefs.xml" />
+        <exclude domain="sharedpref" path="reelcraft_admin_vault_prefs.xml" />
+        <exclude domain="file" path="reelcraft_admin_vault.json" />
     </device-transfer>
 </data-extraction-rules>

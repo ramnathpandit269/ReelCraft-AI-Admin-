@@ -49,7 +49,7 @@ object SchemaContract {
         ),
         TableSpec(
             name = TABLE_REELS,
-            purpose = "Generated customer reels & R2 temp output keys",
+            purpose = "Generated customer reels & Supabase Storage output keys",
             columns = listOf("id", "user_id", "template_id", "status", "video_sec", "r2_output_key", "created_at")
         ),
         TableSpec(

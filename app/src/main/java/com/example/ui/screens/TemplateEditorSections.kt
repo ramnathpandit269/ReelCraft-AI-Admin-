@@ -72,7 +72,6 @@ import com.example.model.ALL_ASPECT_RATIOS
 import com.example.model.ALL_FPS_OPTIONS
 import com.example.model.AiKeysConfig
 import com.example.model.DurationCostBreakdown
-import com.example.model.ModelRateConfig
 import com.example.model.ReelTemplate
 import com.example.model.SlotType
 import com.example.model.TemplateAssetState
@@ -183,7 +182,7 @@ fun AssetUploadCard(
             Spacer(modifier = Modifier.height(4.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
-                    text = if (asset.isUploading) "Preparing presigned URL…" else "Presign URL ready",
+                    text = if (asset.isUploading) "Preparing upload…" else "Supabase Storage ready",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = StudioMono),
                     color = if (asset.isUploaded) StudioSuccess else StudioAccent
                 )
@@ -210,7 +209,6 @@ fun AssetUploadCard(
 @Composable
 fun PricingAndSpecsSection(
     draft: ReelTemplate,
-    modelRates: List<ModelRateConfig>,
     aiKeysConfig: AiKeysConfig,
     mrpText: String,
     priceText: String,
@@ -232,30 +230,27 @@ fun PricingAndSpecsSection(
     var heroClipSec by remember { mutableIntStateOf(0) }
 
     val selectedDuration = durationText.toIntOrNull()?.coerceAtLeast(1) ?: draft.durationSec
-    val breakdownSelected = remember(selectedDuration, modelRates, aiKeysConfig, includeTranslate, bgRemoveCount, heroClipSec) {
+    val breakdownSelected = remember(selectedDuration, aiKeysConfig, includeTranslate, bgRemoveCount, heroClipSec) {
         computeDurationCostBreakdown(
             durationSec = selectedDuration,
-            modelRates = modelRates,
             aiKeys = aiKeysConfig,
             includeTranslate = includeTranslate,
             bgRemoveImages = bgRemoveCount,
             heroClipSec = heroClipSec
         )
     }
-    val breakdown60 = remember(modelRates, aiKeysConfig, includeTranslate, bgRemoveCount, heroClipSec) {
+    val breakdown60 = remember(aiKeysConfig, includeTranslate, bgRemoveCount, heroClipSec) {
         computeDurationCostBreakdown(
             durationSec = 60,
-            modelRates = modelRates,
             aiKeys = aiKeysConfig,
             includeTranslate = includeTranslate,
             bgRemoveImages = bgRemoveCount,
             heroClipSec = heroClipSec
         )
     }
-    val breakdown90 = remember(modelRates, aiKeysConfig, includeTranslate, bgRemoveCount, heroClipSec) {
+    val breakdown90 = remember(aiKeysConfig, includeTranslate, bgRemoveCount, heroClipSec) {
         computeDurationCostBreakdown(
             durationSec = 90,
-            modelRates = modelRates,
             aiKeys = aiKeysConfig,
             includeTranslate = includeTranslate,
             bgRemoveImages = bgRemoveCount,
@@ -383,7 +378,6 @@ fun PricingAndSpecsSection(
                             onDurationChange(sec.toString())
                             val calc = computeDurationCostBreakdown(
                                 durationSec = sec,
-                                modelRates = modelRates,
                                 aiKeys = aiKeysConfig,
                                 includeTranslate = includeTranslate,
                                 bgRemoveImages = bgRemoveCount,
@@ -419,7 +413,7 @@ fun PricingAndSpecsSection(
                 onClick = {
                     val next = !includeTranslate
                     includeTranslate = next
-                    val calc = computeDurationCostBreakdown(selectedDuration, modelRates, aiKeysConfig, next, bgRemoveCount, heroClipSec)
+                    val calc = computeDurationCostBreakdown(selectedDuration, aiKeysConfig, next, bgRemoveCount, heroClipSec)
                     onApiCostChange(String.format(Locale.US, "%.2f", calc.actualCostInr))
                 },
                 label = { Text("Sarvam Translate", style = MaterialTheme.typography.labelSmall) },
@@ -454,7 +448,7 @@ fun PricingAndSpecsSection(
                             if (bgRemoveCount > 0) {
                                 val next = bgRemoveCount - 1
                                 bgRemoveCount = next
-                                val calc = computeDurationCostBreakdown(selectedDuration, modelRates, aiKeysConfig, includeTranslate, next, heroClipSec)
+                                val calc = computeDurationCostBreakdown(selectedDuration, aiKeysConfig, includeTranslate, next, heroClipSec)
                                 onApiCostChange(String.format(Locale.US, "%.2f", calc.actualCostInr))
                             }
                         },
@@ -471,7 +465,7 @@ fun PricingAndSpecsSection(
                         onClick = {
                             val next = (bgRemoveCount + 1).coerceAtMost(20)
                             bgRemoveCount = next
-                            val calc = computeDurationCostBreakdown(selectedDuration, modelRates, aiKeysConfig, includeTranslate, next, heroClipSec)
+                            val calc = computeDurationCostBreakdown(selectedDuration, aiKeysConfig, includeTranslate, next, heroClipSec)
                             onApiCostChange(String.format(Locale.US, "%.2f", calc.actualCostInr))
                         },
                         modifier = Modifier.testTag("calc_bg_plus")
@@ -492,7 +486,7 @@ fun PricingAndSpecsSection(
                     selected = selected,
                     onClick = {
                         heroClipSec = sec
-                        val calc = computeDurationCostBreakdown(selectedDuration, modelRates, aiKeysConfig, includeTranslate, bgRemoveCount, sec)
+                        val calc = computeDurationCostBreakdown(selectedDuration, aiKeysConfig, includeTranslate, bgRemoveCount, sec)
                         onApiCostChange(String.format(Locale.US, "%.2f", calc.actualCostInr))
                     },
                     label = { Text(if (sec == 0) "Off" else "${sec}s", style = MaterialTheme.typography.labelSmall.copy(fontFamily = StudioMono)) },

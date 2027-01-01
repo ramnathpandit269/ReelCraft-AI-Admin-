@@ -21,9 +21,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
@@ -36,6 +38,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -49,12 +52,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.config.SchemaContract
@@ -77,14 +80,18 @@ import com.example.ui.theme.StudioDangerSoft
 import com.example.ui.theme.StudioInk
 import com.example.ui.theme.StudioInkMuted
 import com.example.ui.theme.StudioMono
+import com.example.ui.theme.StudioOnAccent
 import com.example.ui.theme.StudioSubtle
+import com.example.ui.theme.StudioSuccess
 import com.example.ui.theme.StudioSurface
 import com.example.viewmodel.AdminUiState
+import java.util.Locale
 
 @Composable
 fun SupabasePanelScreen(
     state: AdminUiState,
     onConfigChange: ((SupabaseConfig) -> SupabaseConfig) -> Unit,
+    onSaveConnection: () -> Unit,
     onTestConnection: () -> Unit,
     onLoadSqlTemplate: (String, String) -> Unit,
     onSqlDraftChange: (String) -> Unit,
@@ -114,9 +121,20 @@ fun SupabasePanelScreen(
         item {
             StudioCard {
                 StudioSectionHeader(
-                    title = "Connection",
+                    title = "Supabase",
                     subtitle = state.supabaseStatusNote,
-                    trailing = { StatusPill(text = state.supabaseState.label, tone = connTone, showDot = true) }
+                    trailing = {
+                        if (state.vaultSavedAtLabel != null) {
+                            StatusPill(
+                                text = "Saved at ${state.vaultSavedAtLabel}",
+                                tone = PillTone.SUCCESS,
+                                showDot = true,
+                                modifier = Modifier.testTag("supabase_saved_badge")
+                            )
+                        } else {
+                            StatusPill(text = state.supabaseState.label, tone = connTone, showDot = true)
+                        }
+                    }
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedTextField(
@@ -162,28 +180,92 @@ fun SupabasePanelScreen(
                     modifier = Modifier.fillMaxWidth().testTag("supabase_worker_input")
                 )
                 Spacer(modifier = Modifier.height(12.dp))
-                PrimaryStudioButton(
-                    text = if (state.supabaseState == ConnectionState.CHECKING) "Testing…" else "Test Connection",
-                    enabled = state.supabaseState != ConnectionState.CHECKING,
-                    onClick = onTestConnection,
-                    leadingIcon = {
-                        if (state.supabaseState == ConnectionState.CHECKING) {
-                            CircularProgressIndicator(color = StudioSurface, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                        } else {
-                            Icon(Icons.Filled.NetworkCheck, contentDescription = null, tint = StudioSurface, modifier = Modifier.size(18.dp))
-                        }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrimaryStudioButton(
+                        text = "Save Connection",
+                        onClick = onSaveConnection,
+                        leadingIcon = {
+                            Icon(Icons.Filled.Save, contentDescription = null, tint = StudioOnAccent, modifier = Modifier.size(18.dp))
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("supabase_save_button")
+                    )
+                    SecondaryStudioButton(
+                        text = if (state.supabaseState == ConnectionState.CHECKING) "Testing…" else "Test Connection",
+                        enabled = state.supabaseState != ConnectionState.CHECKING,
+                        onClick = onTestConnection,
+                        leadingIcon = {
+                            if (state.supabaseState == ConnectionState.CHECKING) {
+                                CircularProgressIndicator(color = StudioInk, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                            } else {
+                                Icon(Icons.Filled.NetworkCheck, contentDescription = null, tint = StudioInk, modifier = Modifier.size(18.dp))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("supabase_test_button")
+                    )
+                }
+            }
+        }
+
+        // Clean Supabase Storage (1 GB Free) Status Bar
+        item {
+            val storage = state.supabaseStorage
+            val connected = state.supabaseState == ConnectionState.CONNECTED
+            val usageLabel = if (connected) {
+                String.format(Locale.US, "%.2f GB / %.0f GB", storage.usedGb, storage.capGb)
+            } else {
+                "— / 1 GB Free"
+            }
+            StudioCard(contentPadding = PaddingValues(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Filled.Cloud, contentDescription = null, tint = StudioAccent, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = "Supabase Storage (1 GB Free)",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = StudioInk
+                        )
+                    }
+                    Text(
+                        text = usageLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = StudioMono, fontWeight = FontWeight.Bold),
+                        color = StudioInkMuted
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { if (connected) storage.usedRatio else 0f },
+                    color = StudioAccent,
+                    trackColor = StudioSubtle,
+                    strokeCap = StrokeCap.Round,
+                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(999.dp))
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (connected) {
+                        String.format(Locale.US, "%.0f MB free in Supabase Storage", storage.remainingMb)
+                    } else {
+                        "Connect Supabase to track live storage usage"
                     },
-                    modifier = Modifier.fillMaxWidth().testTag("supabase_test_button")
+                    style = MaterialTheme.typography.labelSmall,
+                    color = StudioInkMuted
                 )
             }
         }
 
-        // Live Database Summary KPIs
+        // Live Database Summary KPIs (short non-truncating labels)
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DbSummaryCard("Tables Created", state.tablesCreatedCount?.toString() ?: "—", Modifier.weight(1f))
-                DbSummaryCard("RLS Protected", state.rlsProtectedCount?.toString() ?: "—", Modifier.weight(1f))
-                DbSummaryCard("Connected Users", state.totalConnectedUsers?.toString() ?: "—", Modifier.weight(1f))
+                DbSummaryCard("Tables", state.tablesCreatedCount?.toString() ?: "—", Modifier.weight(1f))
+                DbSummaryCard("RLS Status", state.rlsProtectedCount?.toString() ?: "—", Modifier.weight(1f))
+                DbSummaryCard("Users", state.totalConnectedUsers?.toString() ?: "—", Modifier.weight(1f))
             }
         }
 
@@ -339,8 +421,7 @@ private fun DbSummaryCard(label: String, value: String, modifier: Modifier = Mod
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = StudioInkMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 2
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(

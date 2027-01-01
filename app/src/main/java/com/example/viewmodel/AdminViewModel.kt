@@ -10,31 +10,30 @@ import com.example.model.AiSlotStatus
 import com.example.model.AppRolloutConfig
 import com.example.model.ConnectedUserRecord
 import com.example.model.ConnectionState
-import com.example.model.CronCleanupStatus
 import com.example.model.DiscountType
 import com.example.model.LockSettingsState
 import com.example.model.LockType
 import com.example.model.MaintenanceConfig
-import com.example.model.ModelRateConfig
 import com.example.model.PaymentGatewayConfig
 import com.example.model.PaymentLedgerEntry
 import com.example.model.PrivateDiscount
-import com.example.model.R2WorkerConfig
 import com.example.model.ReelTemplate
 import com.example.model.RegionStatRow
 import com.example.model.SettingsSubPage
 import com.example.model.SlotType
 import com.example.model.SqlDangerWarning
 import com.example.model.SqlExecutionResult
-import com.example.model.StorageUsage
 import com.example.model.SupabaseConfig
+import com.example.model.SupabaseStorageStatus
 import com.example.model.TableAuditRow
 import com.example.model.TemplateCategory
 import com.example.model.TemplateSlot
 import com.example.model.TemplateVersionSnapshot
 import com.example.model.TemplateWorkflowStatus
 import com.example.model.TokenUsageEntry
-import com.example.model.defaultModelRates
+import com.example.model.computeDurationCostBreakdown
+import com.example.security.AdminVaultManager
+import com.example.security.AdminVaultPayload
 import com.example.security.AppLockManager
 import com.example.security.ThemePreferences
 import com.example.services.AdminApi
@@ -61,23 +60,21 @@ data class AdminUiState(
     val lockError: String? = null,
     val remainingCooldownSeconds: Int = 0,
 
+    // Persistent Vault Save Badge
+    val vaultSavedAtLabel: String? = null,
+    val vaultEncrypted: Boolean = false,
+
     // Connection configs & live badges (no hardcoded secrets)
     val supabaseConfig: SupabaseConfig = SupabaseConfig(),
     val supabaseState: ConnectionState = ConnectionState.NOT_SET,
     val supabaseStatusNote: String = "Not configured",
-
-    val r2Config: R2WorkerConfig = R2WorkerConfig(),
-    val r2State: ConnectionState = ConnectionState.NOT_SET,
-    val r2StatusNote: String = "Not configured",
+    val supabaseStorage: SupabaseStorageStatus = SupabaseStorageStatus(usedGb = 0.0, capGb = 1.0),
 
     val aiKeysConfig: AiKeysConfig = AiKeysConfig(),
     val aiGatewayState: ConnectionState = ConnectionState.NOT_SET,
     val aiSlotStatuses: Map<String, AiSlotStatus> = emptyMap(),
 
-    // Editable per-model rates (feeds Pricing & Token Calculator)
-    val modelRates: List<ModelRateConfig> = defaultModelRates(),
-
-    // Database Audit & SQL Editor (inside Settings -> Supabase Panel)
+    // Database Audit & SQL Editor (inside Settings -> Supabase)
     val tableAudit: List<TableAuditRow> = AdminApi.initialTableAudit(),
     val totalConnectedUsers: Int? = null,
     val sqlDraft: String = SchemaContract.SQL_TEMPLATES.first().sql,
@@ -85,11 +82,6 @@ data class AdminUiState(
     val sqlPendingDangerModal: SqlDangerWarning? = null,
     val sqlResult: SqlExecutionResult? = null,
     val isRunningSql: Boolean = false,
-
-    // Storage & 2-Hour Cron (strictly 0 / empty until live)
-    val storage: StorageUsage = StorageUsage(tempUploadsGb = 0.0, templatePacksGb = 0.0),
-    val cron: CronCleanupStatus = CronCleanupStatus(),
-    val isRunningCleanup: Boolean = false,
 
     // Overview controls
     val maintenance: MaintenanceConfig = MaintenanceConfig(),
@@ -109,19 +101,19 @@ data class AdminUiState(
     val usageLedger: List<TokenUsageEntry> = emptyList(),
     val usageSearchQuery: String = "",
 
-    // Batch 4: Payments & Gateway (strictly empty ledger until LIVE)
+    // Payments & Gateway (strictly empty ledger until LIVE)
     val paymentGatewayConfig: PaymentGatewayConfig = PaymentGatewayConfig(),
     val paymentGatewayState: ConnectionState = ConnectionState.NOT_SET,
     val paymentGatewayStatusNote: String = "Not Connected",
     val paymentLedger: List<PaymentLedgerEntry> = emptyList(),
 
-    // Batch 4: Users, Spending & Private Discounts (strictly empty until LIVE)
+    // Users, Spending & Private Discounts (strictly empty until LIVE)
     val connectedUsers: List<ConnectedUserRecord> = emptyList(),
     val userSearchQuery: String = "",
     val selectedUserForSheet: ConnectedUserRecord? = null,
     val privateDiscounts: List<PrivateDiscount> = emptyList(),
 
-    // Batch 4: Coarse Region Insights (strictly empty until LIVE)
+    // Coarse Region Insights (strictly empty until LIVE)
     val regionStats: List<RegionStatRow> = emptyList(),
 
     val toastMessage: String? = null
@@ -130,21 +122,16 @@ data class AdminUiState(
     val needsSeoCount: Int get() = templates.count { !it.seo.hasCompleteSeo }
     val tablesCreatedCount: Int? get() = if (supabaseState == ConnectionState.CONNECTED) tableAudit.count { it.rowCount != null } else null
     val rlsProtectedCount: Int? get() = if (supabaseState == ConnectionState.CONNECTED) tableAudit.count { it.rlsEnabled == true } else null
-    val remainingTemplateQuotaMb: Double get() = ((r2Config.templateQuotaGb - storage.templatePacksGb).coerceAtLeast(0.0) * 1024.0)
+    val remainingStorageMb: Double get() = supabaseStorage.remainingMb
     val estimatedUnitCostFromRates: Double
-        get() = modelRates.sumOf { rate ->
-            val inRate = rate.inputRatePer1MInr.toDoubleOrNull() ?: 0.0
-            val outRate = rate.outputRatePer1MInr.toDoubleOrNull() ?: 0.0
-            val secRate = rate.perSecondRateInr.toDoubleOrNull() ?: 0.0
-            // Baseline 15s reel estimate: 2k input, 1k output tokens, 15s audio/video
-            (inRate * 0.002) + (outRate * 0.001) + (secRate * 15.0)
-        }
+        get() = computeDurationCostBreakdown(durationSec = 15, aiKeys = aiKeysConfig).actualCostInr
 }
 
 class AdminViewModel(application: Application) : AndroidViewModel(application) {
 
     private val lockManager = AppLockManager(application.applicationContext)
     private val themePrefs = ThemePreferences(application.applicationContext)
+    private val vaultManager = AdminVaultManager(application.applicationContext)
     private var cooldownJob: Job? = null
 
     private val _uiState = MutableStateFlow(createInitialState())
@@ -157,11 +144,75 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
     private fun createInitialState(): AdminUiState {
         val lock = lockManager.loadState()
         val savedTheme = themePrefs.loadThemeMode()
+        val restored = vaultManager.loadVault(lock)
+
+        val supCfg = restored?.supabaseConfig ?: SupabaseConfig()
+        val aiCfg = restored?.aiKeysConfig ?: AiKeysConfig()
+        val payCfg = restored?.paymentGatewayConfig ?: PaymentGatewayConfig()
+        val savedAt = restored?.savedAtLabel?.takeIf { it.isNotBlank() }
+
         return AdminUiState(
             themeMode = savedTheme,
             lockSettings = lock,
-            isAppLocked = lock.isEnabled && lock.hasCredential
+            isAppLocked = lock.isEnabled && lock.hasCredential,
+            vaultSavedAtLabel = savedAt,
+            vaultEncrypted = lock.isEnabled && lock.hasCredential && savedAt != null,
+            supabaseConfig = supCfg,
+            supabaseState = if (supCfg.isConfigured) ConnectionState.OFFLINE else ConnectionState.NOT_SET,
+            supabaseStatusNote = if (supCfg.isConfigured) "Saved — tap Test to verify" else "Not configured",
+            aiKeysConfig = aiCfg,
+            aiGatewayState = if (aiCfg.hasAnyKey) ConnectionState.CONNECTED else ConnectionState.NOT_SET,
+            paymentGatewayConfig = payCfg,
+            paymentGatewayState = if (payCfg.hasCredentials) ConnectionState.OFFLINE else ConnectionState.NOT_SET,
+            paymentGatewayStatusNote = if (payCfg.hasCredentials) "Saved — tap Test to verify" else "Not Connected"
         )
+    }
+
+    private fun nowHhMm(): String =
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+
+    private fun nowTimeLabel(): String =
+        SimpleDateFormat("HH:mm 'IST'", Locale.getDefault()).format(Date())
+
+    // --- Persistent Vault Saving (SharedPreferences + internal JSON file, AES-GCM when App Lock ON) ---
+    fun saveVault(sourceLabel: String = "Vault") {
+        val current = _uiState.value
+        val timestamp = nowHhMm()
+        val payload = AdminVaultPayload(
+            supabaseConfig = current.supabaseConfig,
+            aiKeysConfig = current.aiKeysConfig,
+            paymentGatewayConfig = current.paymentGatewayConfig,
+            savedAtLabel = timestamp
+        )
+        val result = vaultManager.saveVault(payload, current.lockSettings)
+        val encNote = if (result.encryptedWithAesGcm) " (AES-GCM encrypted)" else ""
+        _uiState.update {
+            it.copy(
+                vaultSavedAtLabel = result.savedAtLabel,
+                vaultEncrypted = result.encryptedWithAesGcm,
+                toastMessage = "$sourceLabel saved at ${result.savedAtLabel}$encNote."
+            )
+        }
+    }
+
+    private fun rePersistVaultIfPresent(nextLock: LockSettingsState) {
+        val current = _uiState.value
+        val hasData = current.vaultSavedAtLabel != null ||
+            current.supabaseConfig.isConfigured ||
+            current.aiKeysConfig.hasAnyKey ||
+            current.paymentGatewayConfig.hasCredentials
+        if (!hasData) return
+        val timestamp = current.vaultSavedAtLabel ?: nowHhMm()
+        val payload = AdminVaultPayload(
+            supabaseConfig = current.supabaseConfig,
+            aiKeysConfig = current.aiKeysConfig,
+            paymentGatewayConfig = current.paymentGatewayConfig,
+            savedAtLabel = timestamp
+        )
+        val res = vaultManager.saveVault(payload, nextLock)
+        _uiState.update {
+            it.copy(vaultSavedAtLabel = res.savedAtLabel, vaultEncrypted = res.encryptedWithAesGcm)
+        }
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -174,9 +225,6 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         setThemeMode(next)
         showToast("Theme: ${next.label}")
     }
-
-    private fun nowTimeLabel(): String =
-        SimpleDateFormat("HH:mm 'IST'", Locale.getDefault()).format(Date())
 
     // --- Navigation ---
     fun selectTab(tab: AdminTab) {
@@ -272,6 +320,8 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
                 toastMessage = "App Lock set to ${type.displayName} (SHA-256 salted)."
             )
         }
+        // Re-encrypt existing vault with AES-GCM under the new lock state
+        rePersistVaultIfPresent(updated)
         return null
     }
 
@@ -281,6 +331,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(lockSettings = updated, isAppLocked = false, lockError = null, remainingCooldownSeconds = 0, toastMessage = "App Lock disabled.")
         }
+        rePersistVaultIfPresent(updated)
     }
 
     private fun syncCooldownTimer() {
@@ -331,14 +382,14 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         showToast("Rollout v${draft.latestAndroidVersion} (${draft.rolloutPercent}%) saved locally.")
     }
 
-    // --- Settings A: Supabase Panel ---
+    // --- Settings: Supabase ---
     fun updateSupabaseConfig(transform: (SupabaseConfig) -> SupabaseConfig) {
         _uiState.update { state ->
             val next = transform(state.supabaseConfig)
             state.copy(
                 supabaseConfig = next,
                 supabaseState = if (next.isConfigured) ConnectionState.OFFLINE else ConnectionState.NOT_SET,
-                supabaseStatusNote = if (next.isConfigured) "Ready to test" else "Not configured"
+                supabaseStatusNote = if (next.isConfigured) "Ready to save & test" else "Not configured"
             )
         }
     }
@@ -398,43 +449,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Settings B: Cloudflare R2 & Worker Panel ---
-    fun updateR2Config(transform: (R2WorkerConfig) -> R2WorkerConfig) {
-        _uiState.update { state ->
-            val next = transform(state.r2Config)
-            state.copy(
-                r2Config = next,
-                r2State = if (next.isConfigured) ConnectionState.OFFLINE else ConnectionState.NOT_SET,
-                r2StatusNote = if (next.isConfigured) "Ready to test" else "Not configured",
-                storage = state.storage.copy(
-                    templatePacksCapGb = next.templateQuotaGb,
-                    tempUploadsCapGb = next.tempQuotaGb
-                )
-            )
-        }
-    }
-
-    fun testR2Connection() {
-        val cfg = _uiState.value.r2Config
-        _uiState.update { it.copy(r2State = ConnectionState.CHECKING, r2StatusNote = "Probing Worker…") }
-        viewModelScope.launch {
-            val res = AdminApi.testR2WorkerConnection(cfg)
-            _uiState.update { it.copy(r2State = res.state, r2StatusNote = res.message, toastMessage = res.message) }
-        }
-    }
-
-    fun runTempCleanupNow() {
-        val cfg = _uiState.value.r2Config
-        _uiState.update { it.copy(isRunningCleanup = true) }
-        viewModelScope.launch {
-            val res = AdminApi.runTempCleanup(cfg)
-            _uiState.update { it.copy(isRunningCleanup = false) }
-            res.onSuccess { note -> showToast(note) }
-                .onFailure { err -> showToast(err.message ?: "Connect Cloudflare R2 first.") }
-        }
-    }
-
-    // --- Settings C: AI Keys & Token Costs ---
+    // --- Settings: AI Keys & Rates ---
     fun updateAiKeysConfig(transform: (AiKeysConfig) -> AiKeysConfig) {
         _uiState.update { state ->
             val next = transform(state.aiKeysConfig)
@@ -456,22 +471,6 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
                     toastMessage = res.message
                 )
             }
-        }
-    }
-
-    fun saveAiKeysNotice() {
-        val hasKeys = _uiState.value.aiKeysConfig.hasAnyKey
-        showToast(
-            if (hasKeys) "Keys held in session memory only — push via Worker secrets in LIVE mode."
-            else "Enter at least one AI key before saving."
-        )
-    }
-
-    fun updateModelRate(rateId: String, transform: (ModelRateConfig) -> ModelRateConfig) {
-        _uiState.update { state ->
-            state.copy(
-                modelRates = state.modelRates.map { if (it.id == rateId) transform(it) else it }
-            )
         }
     }
 
@@ -508,7 +507,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
                     audioSearchKeyword = "",
                     igReelUrl = "",
                     videoLanguages = listOf("Hindi", "English"),
-                    r2UploadUrl = "",
+                    storageAssetUrl = "",
                     isActive = false,
                     workflowStatus = TemplateWorkflowStatus.DRAFT,
                     versionTag = "v1.0",
@@ -623,7 +622,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(usageSearchQuery = query) }
     }
 
-    // --- Settings E: Payments & Gateway Panel ---
+    // --- Settings: Payments & Gateway ---
     fun updatePaymentGatewayConfig(transform: (PaymentGatewayConfig) -> PaymentGatewayConfig) {
         _uiState.update { state ->
             val next = transform(state.paymentGatewayConfig)
@@ -631,7 +630,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
             state.copy(
                 paymentGatewayConfig = clamped,
                 paymentGatewayState = if (clamped.hasCredentials) ConnectionState.OFFLINE else ConnectionState.NOT_SET,
-                paymentGatewayStatusNote = if (clamped.hasCredentials) "Ready to test" else "Not Connected"
+                paymentGatewayStatusNote = if (clamped.hasCredentials) "Ready to save & test" else "Not Connected"
             )
         }
     }
@@ -642,7 +641,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(paymentGatewayState = ConnectionState.CHECKING, paymentGatewayStatusNote = "Testing gateway…")
         }
         viewModelScope.launch {
-            val res = AdminApi.testPaymentGateway(state.paymentGatewayConfig, state.r2Config.workerGatewayUrl)
+            val res = AdminApi.testPaymentGateway(state.paymentGatewayConfig, state.supabaseConfig.adminWorkerEndpoint)
             _uiState.update {
                 it.copy(
                     paymentGatewayState = res.state,
@@ -653,7 +652,7 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Settings F: Users, Spending & Private Discounts ---
+    // --- Settings: Users, Spending & Private Discounts ---
     fun updateUserSearch(query: String) {
         _uiState.update { it.copy(userSearchQuery = query) }
     }
